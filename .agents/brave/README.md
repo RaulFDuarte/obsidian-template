@@ -45,7 +45,7 @@ Em Projetos, cada tarefa de grupo mostra o que o serviço viu no último ciclo: 
 ## Limites
 
 - A API de extensão não enxerga grupos fechados e, se os recriasse, duplicaria a entrada salva. Por isso eles são lidos do banco do Sync (formato interno do Chromium, só em cópia, nunca escrito) e abertos e fechados pelos botões do próprio Brave, por acessibilidade (`interface.py`). Enquanto o grupo abre, a aba ativa da janela muda por alguns segundos.
-- Esses botões dependem dos textos da interface em pt-BR. Se a automação falhar, a edição continua na nota, com aviso na Caixa, e é tentada de novo a cada 10 minutos.
+- Esses botões dependem dos textos da interface em pt-BR. Se a automação falhar, a edição continua na nota, com registro no log do serviço, e é tentada de novo a cada 10 minutos.
 - Grupos fechados com o mesmo título não são editados: o botão só mostra o título. Há um aviso na Caixa para renomear.
 - Se a leitura do banco falhar, nada é dado como apagado.
 - Grupos sem nome são ignorados até ganharem nome.

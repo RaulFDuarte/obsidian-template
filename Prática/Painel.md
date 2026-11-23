@@ -3,6 +3,14 @@ cssclasses:
   - calendario-tarefas
 ---
 ```dataviewjs
+// Dataview limpa o container e reexecuta este bloco a cada mudança do Projetos (a cada pausa na
+// digitação). Como o bloco lê arquivos (await), o calendário ficaria em branco até o fim da
+// leitura e piscaria. Devolvemos o último desenho de forma síncrona e o trocamos só quando o
+// novo estiver pronto.
+const RAIZ_ANTERIOR = '__calRaizAnterior';
+const raizAnterior = window[RAIZ_ANTERIOR];
+if (raizAnterior && !raizAnterior.isConnected) dv.container.appendChild(raizAnterior);
+
 // ---------------------------------------------------------------------------
 // Calendário de tarefas (⏳ scheduled / 📅 due) do Projetos.md
 // - Visões: mês, semana e dia, só dias úteis (config em .agents/flow.config.json);
@@ -502,7 +510,7 @@ async function soltar(arrastado, destino, dia, posicionar) {
 }
 
 // --- Renderização -----------------------------------------------------------
-const raiz = dv.container.createDiv({ cls: 'cal-raiz' });
+const raiz = createDiv({ cls: 'cal-raiz' }); // solta; entra no container logo antes do primeiro render()
 let infoSel = null; // contador e botão "Limpar" do cabeçalho (criados em render)
 let btnLimpar = null;
 
@@ -917,6 +925,10 @@ window[ESC]?.();
     };
 }
 
+// Troca o desenho anterior pelo novo no mesmo instante, sem quadro em branco.
+if (raizAnterior?.parentElement === dv.container) raizAnterior.replaceWith(raiz);
+else dv.container.appendChild(raiz);
+window[RAIZ_ANTERIOR] = raiz;
 render();
 ```
 

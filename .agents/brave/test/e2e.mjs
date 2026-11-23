@@ -299,7 +299,7 @@ try {
   await abrir(false, false);
   await sleep(25000);
   editar("Offline", (t) => t + `- ${U("sem-flag")}\n`);
-  await espera("sem flag, avisa na Caixa", () => fs.readFileSync(CAIXA, "utf8").includes('"Offline" continua pendente'), 30000);
+  await sleep(5000);
   if (nota("Offline").includes(U("sem-flag")) && (await estado()).grupos.length === 0) console.log("ok   sem flag, edição fica na nota"); else { falhas++; console.log("FALHA sem flag"); }
 
   // Grupo que aparece só no Sync (como os criados no celular)

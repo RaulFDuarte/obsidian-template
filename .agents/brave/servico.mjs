@@ -42,7 +42,7 @@ const ler = (f, d = "") => { try { return fs.readFileSync(f, "utf8"); } catch { 
 const lerEstado = () => { try { return JSON.parse(fs.readFileSync(ESTADO, "utf8")); } catch { return { grupos: {}, soltas: { itens: [] }, avisos: [] }; } };
 const novoId = () => crypto.randomUUID().slice(0, 8);
 
-const falhasInterface = [];
+
 const esperaAbrir = new Map(); // título > quando pode tentar de novo
 
 // Mesmo contrato nos dois sistemas: argumentos `abrir|fechar <título>`, resposta JSON {ok, motivo}.
@@ -64,13 +64,13 @@ async function acionarInterface(plano) {
   for (const titulo of WINDOWS ? [] : plano.fecharUi) {
     await new Promise((r) => setTimeout(r, 5000)); // a aba criada precisa chegar a carregar para entrar no grupo salvo
     const r = await interface_("fechar", titulo);
-    if (!r.ok) falhasInterface.push(`Brave: não consegui fechar o grupo "${titulo}" depois de editá-lo (${r.motivo}).`);
+    if (!r.ok) console.warn(`Brave: não consegui fechar o grupo "${titulo}" depois de editá-lo (${r.motivo}).`);
   }
   const titulo = plano.abrir[0]; // um por vez, para mexer o mínimo na janela
   if (!titulo) return;
   const r = await interface_("abrir", titulo);
   esperaAbrir.set(titulo, Date.now() + (r.ok ? 15000 : 600000));
-  if (!r.ok) falhasInterface.push(`Brave: edição do grupo fechado "${titulo}" continua pendente (${r.motivo}).`);
+  if (!r.ok) console.warn(`Brave: edição do grupo fechado "${titulo}" continua pendente (${r.motivo}).`);
 }
 
 /** Link clicado cuja URL está num grupo fechado: abre o grupo e leva até a aba. Sem grupo, a aba nova fica como está. */
@@ -198,12 +198,13 @@ async function ciclo() {
       podeAbrir: (t) => Date.now() >= (esperaAbrir.get(t) ?? 0),
     });
 
+    for (const i of plano.informes) console.log(i); // só informa: não exige ação, não vai para a Caixa
     const avisos = [...plano.avisos];
     if (plano.comando) {
       const r = await enviarComando(plano.comando);
       if (r.erro) throw new Error(r.erro);
       for (const u of r.falhas ?? []) {
-        avisos.push(`Brave: não consegui abrir ${u}.`);
+        console.warn(`Brave: não consegui abrir ${u}.`);
         for (const b of [plano.novoEstado.soltas, ...Object.values(plano.novoEstado.grupos)]) b.itens = b.itens.filter((i) => i.url !== u);
       }
     }
@@ -225,7 +226,7 @@ async function ciclo() {
     p = marcarEstados(p, REL, estados);
     if (p !== projetos) gravar(PROJETOS, p);
 
-    const fila = [...(estado.avisos ?? []), ...avisos, ...falhasInterface.splice(0)];
+    const fila = [...(estado.avisos ?? []), ...avisos];
     let restantes = fila;
     if (fila.length) {
       const c = acrescentarCaixa(ler(CAIXA), fila);

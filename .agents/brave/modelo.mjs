@@ -81,7 +81,7 @@ export function planejar(ent) {
 
 function passo({ snap, loja, notas, soltas, estado, statusTarefa, novoId, podeAbrir = () => true }, respeitarRemocaoNota) {
   const bases = estado.grupos ?? {};
-  const avisos = [], apagados = [], novasTarefas = [], renomeios = [];
+  const avisos = [], informes = [], apagados = [], novasTarefas = [], renomeios = [];
   const abrir = [], fecharUi = []; // grupos salvos só mudam com o grupo aberto: abre, aplica, fecha
   let fechamentosFechados = 0;
   const contagem = new Map();
@@ -164,7 +164,7 @@ function passo({ snap, loja, notas, soltas, estado, statusTarefa, novoId, podeAb
     if (g) {
       const nav = doGrupo(g.id);
       const m = mesclar(base?.itens ?? [], nav, itensNota, { respeitarRemocaoNota });
-      if (m.conflitos.length) avisos.push(`"${g.titulo}": mudou nos dois lados; mantive abertas ${m.conflitos.length} aba(s) removida(s) da nota.`);
+      if (m.conflitos.length) informes.push(`"${g.titulo}": mudou nos dois lados; mantive abertas ${m.conflitos.length} aba(s) removida(s) da nota.`);
       const titulo = notaRenomeada ? tituloNota : g.titulo;
       const corMudouNota = nota.cor && nota.cor !== (base?.cor ?? nota.cor);
       const cor = corMudouNota ? nota.cor : g.cor;
@@ -262,7 +262,7 @@ function passo({ snap, loja, notas, soltas, estado, statusTarefa, novoId, podeAb
   const baseSoltas = estado.soltas?.itens ?? [];
   const mSoltas = mesclar(baseSoltas, navSoltas, soltas?.itens ?? baseSoltas, { respeitarRemocaoNota });
   novoEstado.soltas.itens = semTab(mSoltas.itens);
-  if (mSoltas.conflitos.length) avisos.push(`Soltas: mudou nos dois lados; mantive abertas ${mSoltas.conflitos.length} aba(s) removida(s) da nota.`);
+  if (mSoltas.conflitos.length) informes.push(`Soltas: mudou nos dois lados; mantive abertas ${mSoltas.conflitos.length} aba(s) removida(s) da nota.`);
 
   // Aba que saiu de um lugar e entrou em outro é movida, não fechada e recriada.
   const ficam = new Set();
@@ -300,10 +300,10 @@ function passo({ snap, loja, notas, soltas, estado, statusTarefa, novoId, podeAb
   const comando = comandoGrupos.length || soltar.length || criar.length || fecharTabs.length
     ? { grupos: comandoGrupos, soltas: { soltar, criar }, fechar: fecharTabs } : null;
 
-  for (const a of apagados) avisos.push(`Brave: o grupo "${a}" não existe mais; mantive a nota como registro.`);
+  for (const a of apagados) informes.push(`Brave: o grupo "${a}" não existe mais; mantive a nota como registro.`);
 
   return {
-    comando, grava, renomeios, novasTarefas, avisos, novoEstado, abrir, fecharUi,
+    comando, grava, renomeios, novasTarefas, avisos, informes, novoEstado, abrir, fecharUi,
     soltas: { ...(soltas ?? { resto: "" }), itens: semTab(mSoltas.itens) },
     fechamentosPorNota: pool.length + fechamentosFechados,
   };
