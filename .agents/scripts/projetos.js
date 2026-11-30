@@ -76,6 +76,7 @@ const chave = (linha) => linha
 	.replace(/[⏳📅🛫➕✅❌]\s*\d{4}-\d{2}-\d{2}/gu, '')
 	.replace(/🆔\s*[\w-]+/gu, '')
 	.replace(/[🔺⏫🔼🔽⏬🟢⚪]/gu, '')
+	.replace(/🏅\d+/gu, '')
 	.replace(/\s+/g, ' ')
 	.trim();
 const marcador = (linha) => linha.replace(/^(\s*[-*+] )\[.\] /, '$1'); // ancestral vira bullet simples
@@ -270,4 +271,127 @@ function diasCheios(projetos, hoje, { workdays = DIAS.slice(1, 6), dias = 5, lim
 	return uteis.filter((u) => (conta.get(u) ?? 0) > limite).map((u) => ({ dia: u, tarefas: conta.get(u) }));
 }
 
-module.exports = { analisar, serializar, arquivar, contarArquivaveis, contarAtrasadas, diasCheios, PASTA_VIVA };
+// --- Missões (nova aba do Brave, .agents/brave/fontes) -----------------------
+// Tarefas abertas sem data viram missões; as datadas de hoje (ou atrasadas) vão para a coluna Hoje.
+const RE_BRAVE = /\[\[(?:Prática\/Tarefas\/Brave|Arquivo\/Brave)\//;
+const RE_GRUPO = /\[\[Prática\/Tarefas\/Brave\/([^|\]]+?)(?:\.md)?(?:\|[^\]]*)?\]\]/;
+const RE_ID = /🆔\s*([\w-]+)/u;
+const aberta = (s) => s === ' ' || s === '/';
+
+// Id estável de uma tarefa sem 🆔: hash (FNV-1a) da seção e do texto, em 6 caracteres como os do Tasks.
+// Sem dependências de propósito: este arquivo também roda no plugin, inclusive no celular.
+function idDerivado(secao, texto) {
+	let h1 = 0x811c9dc5, h2 = 0x01000193;
+	for (const c of `${secao}\u0000${texto}`) {
+		const k = c.codePointAt(0);
+		h1 = Math.imul(h1 ^ k, 16777619) >>> 0;
+		h2 = Math.imul(h2 ^ k, 2246822519) >>> 0;
+	}
+	return ((h1 % 46656).toString(36).padStart(3, '0') + (h2 % 46656).toString(36).padStart(3, '0'));
+}
+
+/** Texto da tarefa para mostrar: sem marcas do Tasks e do Brave, com wikilinks pelo nome. */
+const tituloTarefa = (linha) => chave(linha)
+	.replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2')
+	.replace(/\[\[([^\]]+)\]\]/g, (_, a) => a.split('/').pop())
+	.replace(/\s+/g, ' ')
+	.trim();
+// "Sem Categoria" é a ausência de uma: não vira rótulo no card.
+const categoria = (titulo) => {
+	const nome = titulo ? normTitulo(titulo).replace(/^[^\p{L}\p{N}]+/u, '').trim() : '';
+	return nome && nome.toLowerCase() !== 'sem categoria' ? nome : null;
+};
+
+/**
+ * Visita cada tarefa (nó com checkbox) com o id, a seção e os ancestrais. O id é o 🆔 da linha ou um hash
+ * da seção, dos ancestrais e do texto; textos iguais no mesmo lugar ganham sufixo pela ordem.
+ */
+function cadaTarefa(projetos, fn) {
+	const vistos = new Map();
+	const idDe = (n, secao, ancestrais) => {
+		const proprio = n.linhas[0].match(RE_ID)?.[1];
+		if (proprio) return proprio;
+		const base = idDerivado(secao ?? '', [...ancestrais.map((a) => chave(a.linhas[0])), chave(n.linhas[0])].join('\u0001'));
+		const k = (vistos.get(base) ?? 0) + 1;
+		vistos.set(base, k);
+		return k === 1 ? base : `${base}-${k}`;
+	};
+	const visita = (nos, secao, ancestrais) => {
+		for (const n of nos) {
+			if (n.tipo !== 'item') continue;
+			if (status(n) !== null) fn(n, idDe(n, secao, ancestrais), secao, ancestrais);
+			visita(n.filhos, secao, status(n) === null ? ancestrais : [...ancestrais, n]);
+		}
+	};
+	const secoes = (s, titulo) => { visita(s.corpo, titulo, []); s.secoes.forEach((x) => secoes(x, x.titulo)); };
+	const raiz = analisar(projetos);
+	secoes(raiz, null);
+	return raiz;
+}
+const temAbertaAbaixo = (n) => n.filhos.some((f) => aberta(status(f)) || temAbertaAbaixo(f));
+const datas = (linha) => ({ agendada: linha.match(RE_DATA('⏳'))?.[1] ?? null, prazo: linha.match(RE_DATA('📅'))?.[1] ?? null });
+
+/**
+ * Missões e agenda: `semData` são as tarefas abertas sem ⏳/📅 (nem em ancestral), sem tarefa aberta
+ * abaixo (o épico não é missão, as folhas são) e que não são grupo do Brave (esses vêm das notas).
+ * `datadas` são as abertas com ⏳ ou 📅 na própria linha; `grupo` é o nome da nota do Brave, se for uma.
+ */
+function missoes(projetos) {
+	const semData = [], datadas = [];
+	cadaTarefa(projetos, (n, id, secao, ancestrais) => {
+		const linha = n.linhas[0];
+		if (!aberta(status(n))) return;
+		const d = datas(linha);
+		const base = { id, titulo: tituloTarefa(linha), categoria: categoria(secao) };
+		if (d.agendada || d.prazo) {
+			datadas.push({ ...base, ...d, grupo: linha.match(RE_GRUPO)?.[1] ?? null });
+			return;
+		}
+		const ancestralDatado = ancestrais.some((a) => { const x = datas(a.linhas[0]); return x.agendada || x.prazo; });
+		if (ancestralDatado || temAbertaAbaixo(n) || RE_BRAVE.test(linha)) return;
+		const pai = ancestrais.at(-1);
+		semData.push({ ...base, epico: pai ? tituloTarefa(pai.linhas[0]).replace(/^[^\p{L}\p{N}]+/u, '') : null, criada: linha.match(RE_DATA('➕'))?.[1] ?? null });
+	});
+	return { semData, datadas };
+}
+
+/**
+ * Muda a linha da tarefa `id` (🆔 ou o id derivado) com `mudar(linha)` e garante o 🆔 nela, para o id
+ * continuar o mesmo depois da mudança. Devolve o Projetos novo, ou null se a tarefa não existe.
+ */
+function mudarTarefa(projetos, id, mudar) {
+	return mudarTarefaOnde(projetos, (n, idN) => idN === id, mudar);
+}
+function mudarTarefaOnde(projetos, eh, mudar) {
+	let achou = false;
+	const raiz = cadaTarefa(projetos, (n, id) => {
+		if (achou || !eh(n, id)) return;
+		achou = true;
+		// O 🆔 do Tasks não aceita o sufixo de repetidos: grava o id sem hífen.
+		const l = RE_ID.test(n.linhas[0]) ? n.linhas[0] : `${n.linhas[0].replace(/\s+$/, '')} 🆔 ${id.replace('-', '')}`;
+		n.linhas[0] = mudar(l);
+	});
+	return achou ? serializar(raiz) : null;
+}
+
+/** Agenda a tarefa para `data` (⏳), trocando a que houver. */
+const agendarTarefa = (projetos, id, data) =>
+	mudarTarefa(projetos, id, (l) => `${l.replace(/\s*⏳\s*\d{4}-\d{2}-\d{2}/u, '').replace(/\s+$/, '')} ⏳ ${data}`);
+
+/** Agenda a tarefa aberta do grupo do Brave `nome` (a nota em Prática/Tarefas/Brave). */
+const agendarGrupo = (projetos, nome, data) => mudarTarefaOnde(projetos, (n) => aberta(status(n)) && n.linhas[0].match(RE_GRUPO)?.[1] === nome,
+	(l) => `${l.replace(/\s*⏳\s*\d{4}-\d{2}-\d{2}/u, '').replace(/\s+$/, '')} ⏳ ${data}`);
+
+/** Conclui a tarefa hoje, como o plugin Tasks (`[x]` e ✅). */
+const concluirTarefaId = (projetos, id, hoje) =>
+	mudarTarefa(projetos, id, (l) => `${l.replace(/^(\s*[-*+] )\[.\]/, '$1[x]').replace(/\s+$/, '')} ✅ ${hoje}`);
+
+/** A tarefa vira a de um grupo do Brave: o texto dá lugar ao link da nota (o texto vai para a nota). */
+const tarefaParaGrupo = (projetos, id, pasta, nome) =>
+	mudarTarefa(projetos, id, (l) => {
+		const m = l.match(/^(\s*[-*+] \[.\] )/);
+		const resto = [...l.matchAll(/(?:🆔|➕|🔺|⏫|🔼|🔽|⏬)\s*[\w-]*/gu)].map((x) => x[0].trim()).join(' ');
+		return `${m[1]}[[${pasta}/${nome}|${nome}]]${resto ? ` ${resto}` : ''}`;
+	});
+
+module.exports = { analisar, serializar, arquivar, contarArquivaveis, contarAtrasadas, diasCheios, missoes, agendarTarefa, agendarGrupo, concluirTarefaId, tarefaParaGrupo, PASTA_VIVA };

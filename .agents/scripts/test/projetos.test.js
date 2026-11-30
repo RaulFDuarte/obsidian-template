@@ -1,8 +1,8 @@
-// node --test .agents/scripts/test
+// node --test .agents/scripts/test/*.test.js
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { analisar, serializar, arquivar, contarArquivaveis, contarAtrasadas, diasCheios } = require('../projetos.js');
+const { analisar, serializar, arquivar, contarArquivaveis, contarAtrasadas, diasCheios, missoes, agendarTarefa, concluirTarefaId, tarefaParaGrupo } = require('../projetos.js');
 
 const PROJ = [
 	'### 📋️ Sem Categoria',
@@ -123,4 +123,25 @@ test('dias cheios: mais de 3 no dia útil, folga no útil anterior, pai e filho 
 	assert.deepEqual(diasCheios(p, seg), [{ dia: '2026-12-04', tarefas: 4 }]);
 	assert.deepEqual(diasCheios(p, seg, { limite: 1 }).map((d) => d.dia), ['2026-11-30', '2026-12-01', '2026-12-04']);
 	assert.deepEqual(diasCheios(p, seg, { workdays: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] }), []);
+});
+
+test('missoes: folhas abertas sem data (nem no épico), com o épico de cada uma', () => {
+	const { semData, datadas } = missoes(PROJ);
+	assert.deepEqual(semData.map((t) => [t.titulo, t.categoria, t.epico]), [
+		['solta aberta', null, null],
+		['ainda aberta', 'Obsidian', 'pai feito com filha aberta'],
+		['nada feito', 'Casa', null],
+	]);
+	assert.deepEqual(datadas.map((d) => [d.titulo, d.agendada]), [['🧱 Épico #tag', '2026-12-01']]); // 'filha aberta' herda a data do épico
+});
+
+test('missoes: agendar, concluir e virar grupo mudam só a linha da tarefa, por id estável', () => {
+	const [t] = missoes(PROJ).semData;
+	const agendado = agendarTarefa(PROJ, t.id, '2026-12-05');
+	assert.ok(agendado.includes(`- [ ] solta aberta 🆔 ${t.id} ⏳ 2026-12-05`));
+	assert.equal(agendado.split('\n').length, PROJ.split('\n').length);
+	assert.equal(missoes(agendado).semData.length, 2);
+	assert.ok(concluirTarefaId(PROJ, t.id, '2026-11-30').includes(`- [x] solta aberta 🆔 ${t.id} ✅ 2026-11-30`));
+	assert.ok(tarefaParaGrupo(PROJ, t.id, 'P/B', 'solta aberta').includes(`- [ ] [[P/B/solta aberta|solta aberta]] 🆔 ${t.id}`));
+	assert.equal(agendarTarefa(PROJ, 'zzzzzz', '2026-12-05'), null);
 });

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState, type RefObject } from 'react';
 import { QuestScreen } from './QuestScreen.tsx';
 import { NoteInput } from './NoteInput.tsx';
 import { formatElapsed } from '../backlog.ts';
@@ -14,6 +14,8 @@ interface FocusScreenProps {
   onPostpone: () => void;
   onGoToGroup: () => void;
   onAddNote: (text: string) => Promise<boolean>;
+  /** The note field, so the page's N key can reach it. */
+  noteRef: RefObject<HTMLInputElement | null>;
 }
 
 /** Ticking "m:ss" since `startedAt`. */
@@ -27,33 +29,26 @@ export function useElapsed(startedAt: string): string {
 }
 
 /**
- * QuestScreen in focus mode: one backlog item, a running timer, a note
- * field, and keys for everything (E end, A postpone, G go to the group,
- * N write a note — Enter saves, Esc leaves the field).
+ * QuestScreen in focus mode, the center of the page's D mode: one mission, a
+ * running timer, a note field. The keys (E end, A postpone, G go to the
+ * group, N write a note) come from the page (App.tsx's center model); in
+ * the note field Enter saves and Esc leaves it.
  */
-export function FocusScreen({ quest, startedAt, motivationHint, notice, onEnd, onPostpone, onGoToGroup, onAddNote }: FocusScreenProps) {
+export function FocusScreen({ quest, startedAt, motivationHint, notice, onEnd, onPostpone, onGoToGroup, onAddNote, noteRef }: FocusScreenProps) {
   const timer = useElapsed(startedAt);
-  const noteRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.target === noteRef.current) {
-        if (event.key === 'Escape') noteRef.current?.blur();
-        return;
-      }
-      if (event.altKey || event.ctrlKey || event.metaKey) return;
-      const action = { e: onEnd, a: onPostpone, g: onGoToGroup, n: () => noteRef.current?.focus() }[event.key.toLowerCase()];
-      if (action === undefined) return;
-      event.preventDefault();
-      action();
+      if (event.target === noteRef.current && event.key === 'Escape') noteRef.current?.blur();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onEnd, onPostpone, onGoToGroup]);
+  }, [noteRef]);
 
   return (
     <QuestScreen
       quest={quest}
+      kicker="MISSÃO EM FOCO"
       position={1}
       total={1}
       timer={timer}
@@ -67,20 +62,6 @@ export function FocusScreen({ quest, startedAt, motivationHint, notice, onEnd, o
       <div className="focus-screen__note">
         <NoteInput ref={noteRef} onSave={onAddNote} />
       </div>
-      <p className="focus-screen__keys keys" aria-hidden="true">
-        <span>
-          <kbd>E</kbd> encerrar
-        </span>
-        <span>
-          <kbd>A</kbd> adiar
-        </span>
-        <span>
-          <kbd>G</kbd> ir para o grupo
-        </span>
-        <span>
-          <kbd>N</kbd> nota
-        </span>
-      </p>
     </QuestScreen>
   );
 }

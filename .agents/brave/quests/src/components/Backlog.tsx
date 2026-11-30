@@ -4,6 +4,10 @@ import './Backlog.css';
 export interface BacklogCard {
   id: string;
   title: string;
+  /** An undated task of Projetos, with no tab group yet: Enter creates one. */
+  task: boolean;
+  /** The task right above it in Projetos (its epic). */
+  epic?: string;
   category?: string;
   /** Already-formatted "parado há…" label (backlog.parkedLabel). */
   parked: string;
@@ -32,8 +36,19 @@ export type BacklogView =
       confirmed: boolean;
     };
 
+export interface DayChoice {
+  /** "YYYY-MM-DD" */
+  date: string;
+  /** "hoje", "amanhã", "qua 2" */
+  label: string;
+}
+
 interface BacklogProps {
   view: BacklogView;
+  /** Day picker open on the selected card (D): the days and the one chosen. */
+  picker?: { days: DayChoice[]; day: number } | undefined;
+  onSchedule: (id: string) => void;
+  onPickDay: (day: number) => void;
   /** Index of the selected card over box + cards, or -1 when this column isn't the active one. */
   selected: number;
   /** Notes are expanded for the selected card (toggled with N); hover also shows them. */
@@ -49,7 +64,7 @@ interface BacklogProps {
 }
 
 /**
- * Backlog column on the home screen. Presentational like the other
+ * Missões column on the home screen (tab groups and undated tasks, one list). Presentational like the other
  * components — which cards, their order, and what the keys do are decided
  * upstream (backlog.ts, Home.tsx, useHome.ts).
  *
@@ -59,7 +74,7 @@ interface BacklogProps {
  * priority place ("#7 de 41") is shown: it's the user's own judgment.
  */
 export function Backlog(props: BacklogProps) {
-  const { view, selected, notesOpen, onSelect, onOpen, onPostpone } = props;
+  const { view, selected, notesOpen, picker, onSelect, onOpen, onPostpone } = props;
   const [dragging, setDragging] = useState<{ id: string; boxIndex: number }>();
 
   if (view.kind === 'loading') {
@@ -69,7 +84,7 @@ export function Backlog(props: BacklogProps) {
   if (view.kind === 'unavailable') {
     return (
       <section className="backlog backlog--empty">
-        <span className="backlog__label">BACKLOG</span>
+        <span className="section-label">MISSÕES</span>
         <p className="backlog__empty-text">Serviço flow-brave fora do ar.</p>
       </section>
     );
@@ -78,7 +93,7 @@ export function Backlog(props: BacklogProps) {
   if (view.cards.length === 0 && view.box.length === 0) {
     return (
       <section className="backlog backlog--empty">
-        <span className="backlog__label">BACKLOG</span>
+        <span className="section-label">MISSÕES</span>
         <h2 className="backlog__done">Pronto por hoje</h2>
         <p className="backlog__empty-text">Nada parado pedindo atenção agora.</p>
       </section>
@@ -118,7 +133,8 @@ export function Backlog(props: BacklogProps) {
           <span className="backlog__title">{item.title}</span>
           <span className="backlog__meta">
             {item.category && <span className="backlog__category">{item.category}</span>}
-            <span>{item.parked}</span>
+            {item.epic && <span className="backlog__epic">{item.epic}</span>}
+            {item.task ? <span>sem grupo · {item.parked.replace(/^parado /, '')}</span> : <span>{item.parked}</span>}
             {item.notes.length > 0 && <span className="backlog__has-notes">notas</span>}
             {item.rank !== undefined && (
               <span className="backlog__rank">
@@ -127,6 +143,11 @@ export function Backlog(props: BacklogProps) {
             )}
           </span>
           {item.motivationHint && <span className="backlog__motivation">{item.motivationHint}</span>}
+          {item.task && index === selected && !picker && boxIndex < 0 && (
+            <span className="backlog__hint keys">
+              <kbd>Enter</kbd> cria o grupo e foca
+            </span>
+          )}
         </button>
         {item.delta !== undefined ? (
           <span className={`backlog__delta backlog__delta--${item.delta > 0 ? 'up' : item.delta < 0 ? 'down' : 'same'}`}>
@@ -134,12 +155,33 @@ export function Backlog(props: BacklogProps) {
           </span>
         ) : (
           boxIndex < 0 && (
-            <button type="button" className="backlog__postpone" onClick={() => onPostpone(item.id)}>
-              Adiar
-            </button>
+            <span className="backlog__actions">
+              <button type="button" className="backlog__postpone" onClick={() => props.onSchedule(item.id)}>
+                Agendar
+              </button>
+              <button type="button" className="backlog__postpone" onClick={() => onPostpone(item.id)}>
+                Adiar
+              </button>
+            </span>
           )
         )}
       </div>
+      {picker && index === selected && (
+        <div className="backlog__picker" role="listbox" aria-label="Agendar para">
+          {picker.days.map((day, i) => (
+            <button
+              key={day.date}
+              type="button"
+              role="option"
+              aria-selected={i === picker.day}
+              className={`backlog__day${i === picker.day ? ' backlog__day--chosen' : ''}`}
+              onClick={() => props.onPickDay(i)}
+            >
+              {day.label}
+            </button>
+          ))}
+        </div>
+      )}
       {item.notes.length > 0 && (
         <ul className="backlog__notes">
           {item.notes.map((note) => (
@@ -154,7 +196,7 @@ export function Backlog(props: BacklogProps) {
 
   return (
     <section className={`backlog${selected >= 0 ? ' backlog--active' : ''}`}>
-      <span className="backlog__label">BACKLOG</span>
+      <span className="section-label">MISSÕES</span>
       {showBox && (
         <div
           className={`backlog__box${view.confirmed ? ' backlog__box--confirmed' : ''}`}

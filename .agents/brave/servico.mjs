@@ -9,11 +9,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { lerLoja, pastaPerfil } from "./loja.mjs";
-import { SOLTAS, gerenciada, planejar } from "./modelo.mjs";
+import { SOLTAS, gerenciada, nomeArquivo, planejar } from "./modelo.mjs";
 import { acrescentarCaixa, adicionarTarefas, campo, comCampos, comNotaDoGrupo, escreverNota, gravar, lerNota, concluirTarefa, marcarEstados, moverNaTarefa, renomearNaTarefa, statusTarefa } from "./notas.mjs";
 import { ativa, gravarConfig, lerConfig, lerConfigEnviada } from "./config.mjs";
 import { lerAcao } from "./fontes/base.mjs";
-import { criarBacklog, criarFoco, rankings } from "./fontes/backlog.mjs";
+import { criarFoco, rankings } from "./fontes/backlog.mjs";
+import { criarAgenda } from "./fontes/agenda.mjs";
+import { criarDodia } from "./fontes/dodia.mjs";
+import { criarMissoes, projetosJs } from "./fontes/missoes.mjs";
 import { criarRotina } from "./fontes/rotina.mjs";
 import { criarYoutube } from "./fontes/youtube.mjs";
 
@@ -39,6 +42,13 @@ const TOCADOS = path.join(BASE_ESTADO, "flow-brave", `${hashVault}-tocados.json`
 const FOCO = path.join(BASE_ESTADO, "flow-brave", `${hashVault}-foco.json`);
 const YOUTUBE = path.join(BASE_ESTADO, "flow-brave", `${hashVault}-youtube.json`);
 const ROTINA = path.join(BASE_ESTADO, "flow-brave", `${hashVault}-rotina.json`);
+const MISSOES = path.join(BASE_ESTADO, "flow-brave", `${hashVault}-missoes.json`);
+const SEGUIDOS = path.join(BASE_ESTADO, "flow-brave", `${hashVault}-seguidos.json`);
+// Endereços das leituras do dia; os testes apontam para um servidor local.
+const URLS_DODIA = {
+  wikipedia: process.env.FLOW_BRAVE_WIKIPEDIA ?? "https://{idioma}.wikipedia.org/api/rest_v1/feed/featured/{data}",
+  leetcode: process.env.FLOW_BRAVE_LEETCODE ?? "https://leetcode.com/graphql",
+};
 // Removidos do "Assistir mais tarde" pelo Quests: registro só de leitura, fora da pasta sincronizada.
 const NOTA_YOUTUBE = path.join(PRATICA, "Tarefas", "YouTube WL.md");
 const NOTA_ROTINAS = path.join(PRATICA, "Rotinas.md");
@@ -60,6 +70,7 @@ const novoId = () => crypto.randomUUID().slice(0, 8);
 
 
 const esperaAbrir = new Map(); // título > quando pode tentar de novo
+const fechadoHaPouco = new Map(); // título > até quando um pedido de fechar é repetido
 
 // Mesmo contrato nos dois sistemas: argumentos `abrir|fechar <título>`, resposta JSON {ok, motivo}.
 const [EXEC_INTERFACE, ARGS_INTERFACE] = WINDOWS
@@ -80,7 +91,9 @@ async function acionarInterface(plano) {
   for (const titulo of WINDOWS ? [] : plano.fecharUi) {
     await new Promise((r) => setTimeout(r, 5000)); // a aba criada precisa chegar a carregar para entrar no grupo salvo
     const r = await interface_("fechar", titulo);
-    if (!r.ok) console.warn(`Brave: não consegui fechar o grupo "${titulo}" depois de editá-lo (${r.motivo}).`);
+    if (r.ok) fechadoHaPouco.set(titulo, Date.now() + 60000);
+    // Um ciclo que rodou durante a espera pede o mesmo fechamento de novo: sem cabeçalho, é que já fechou.
+    else if (Date.now() >= (fechadoHaPouco.get(titulo) ?? 0)) console.warn(`Brave: não consegui fechar o grupo "${titulo}" depois de editá-lo (${r.motivo}).`);
   }
   const titulo = plano.abrir[0]; // um por vez, para mexer o mínimo na janela
   if (!titulo) return;
@@ -223,6 +236,45 @@ async function abrirItem(id) {
   return { ok: true, avisos };
 }
 
+/**
+ * Muda Projetos numa só fatia, fora do ciclo (como mudarNotas): `mudar(texto)` devolve o texto novo, ou
+ * null quando não achou o que mudar. Devolve se gravou.
+ */
+async function mudarProjetos(mudar) {
+  while (rodando) await new Promise((r) => setTimeout(r, 100));
+  const novo = mudar(ler(PROJETOS));
+  if (novo === null) return false;
+  gravar(PROJETOS, novo);
+  agendar(1000);
+  return true;
+}
+
+/**
+ * Tarefa sem data que vira grupo: a linha do Projetos passa a ser a do grupo (o texto vai para a nota), a
+ * nota nasce com uma aba só, a página da missão (a nova aba em foco nela), e o grupo entra em foco quando o
+ * ciclo terminar de criá-lo.
+ */
+async function criarGrupoDaTarefa(tarefa) {
+  const usados = new Set(lerNotas().notas.map((n) => n.arquivo.toLowerCase()));
+  const nome = nomeArquivo(tarefa.titulo.length > 60 ? `${tarefa.titulo.slice(0, 60).replace(/\s+\S*$/, "")}…` : tarefa.titulo, usados);
+  const id = novoId();
+  const mudou = await mudarProjetos((p) => projetosJs.tarefaParaGrupo(p, tarefa.id, REL, nome));
+  if (!mudou) return { ok: false, motivo: "tarefa não encontrada no Projetos" };
+  const extras = tarefa.categoria ? [`categoria: ${tarefa.categoria}`] : [];
+  gravar(path.join(PASTA, `${nome}.md`), escreverNota({
+    id, cor: "", estado: "", extras,
+    itens: [{ titulo: "Missão", url: `${ORIGEM}/quests/index.html?missao=${id}` }],
+    resto: tarefa.titulo === nome ? "" : tarefa.titulo,
+  }));
+  console.log(`missão: tarefa "${tarefa.titulo}" virou o grupo "${nome}"`);
+  agendar(0);
+  // Pronto quando o Brave já o tem: fechado, ou aberto com o groupId conhecido (antes disso, focar falha).
+  const pronto = () => { const g = lerEstado().grupos?.[id]; return g && (g.estado === "fechado" || g.groupId != null); };
+  for (let i = 0; i < 60 && !pronto(); i++) await new Promise((r) => setTimeout(r, 500));
+  if (!pronto()) return { ok: false, motivo: "o grupo novo não apareceu no Brave" };
+  return abrirItem(id);
+}
+
 const FONTES = Object.fromEntries([
   criarFoco({
     foco: focoPublico,
@@ -232,28 +284,34 @@ const FONTES = Object.fromEntries([
       return { ok: true, avisos: r.ok ? [] : [`Não consegui abrir o grupo (${r.motivo}).`] };
     },
   }),
-  criarBacklog({
+  criarMissoes({
     notas: () => lerNotas().notas,
     tocados: () => tocados,
     mtime: (n) => { try { return fs.statSync(path.join(PASTA, `${n.arquivo}.md`)).mtimeMs; } catch { return Date.now(); } },
-    abrir: abrirItem,
-    async adiar({ id, revisar, adiamentos }) {
+    projetos: () => ler(PROJETOS),
+    mudarProjetos,
+    estado: MISSOES,
+    hoje: () => hoje(),
+    abrirGrupo: abrirItem,
+    criarGrupo: criarGrupoDaTarefa,
+    async adiarGrupo({ id, revisar, adiamentos }) {
       // Adiar não é mexer: sem registro, guarda o mtime de antes, senão a escrita da nota zeraria o "parado há".
       const nota = tocados[id] == null && lerNotas().notas.find((n) => n.id === id);
       if (nota) tocar(id, true, fs.statSync(path.join(PASTA, `${nota.arquivo}.md`)).mtimeMs);
       const ok = await mudarNota(id, { revisar, adiamentos });
       return ok ? { ok: true } : { ok: false, motivo: "nota não encontrada" };
     },
-    async nota({ id, texto }) {
+    async notaGrupo({ id, texto }) {
       const ok = (await mudarNotas({ [id]: (n) => comNotaDoGrupo(n, texto, agoraLocal()) })) === 1;
       return ok ? { ok: true } : { ok: false, motivo: "nota não encontrada" };
     },
-    async priorizar({ prioridades }) {
+    async priorizarGrupos({ prioridades }) {
       const feitas = await mudarNotas(Object.fromEntries(Object.entries(prioridades).map(([id, p]) => [id, (n) => comCampos(n, { prioridade: p })])));
       agendar(0); // o ciclo atualiza `ranking:` e o 🏅 de Projetos agora, não em até um minuto
       return { ok: feitas > 0, avisos: [] };
     },
   }),
+  criarAgenda({ projetos: () => ler(PROJETOS), mudarProjetos, notas: () => lerNotas().notas, hoje: () => hoje() }),
   criarYoutube({
     pedirExtensao: (m, ms) => pedirExtensao(m, ms),
     conectado: () => !!conexao,
@@ -261,6 +319,8 @@ const FONTES = Object.fromEntries([
     cache: YOUTUBE,
     registro: NOTA_YOUTUBE,
     agoraLocal,
+    canais: () => lerConfig(CONFIG).canais,
+    cacheSeguidos: SEGUIDOS,
   }),
   criarRotina({
     nota: NOTA_ROTINAS,
@@ -269,12 +329,16 @@ const FONTES = Object.fromEntries([
     hoje: () => hoje(),
     hora: () => new Date().toTimeString().slice(0, 5),
   }),
+  criarDodia({ hoje: () => hoje(), feeds: () => lerConfig(CONFIG).feeds, urls: URLS_DODIA }),
 ].map((f) => [f.id, f]));
+
+// Seção da nova aba (a que se liga e desliga na config) de cada fonte. O foco não se desliga.
+const SECAO_DA_FONTE = { rotina: "hoje", agenda: "hoje", missoes: "missoes", youtube: "youtube", dodia: "dodia" };
 
 /** Fonte de uma rota, se existe e não foi desligada na config. O foco não se desliga. */
 function fonteAtiva(id) {
   const f = Object.hasOwn(FONTES, id) ? FONTES[id] : null;
-  return f && (id === "foco" || ativa(lerConfig(CONFIG), id)) ? f : null;
+  return f && (id === "foco" || ativa(lerConfig(CONFIG), SECAO_DA_FONTE[id])) ? f : null;
 }
 
 /** Nome livre em `pasta`: o próprio, ou com sufixo " (2)", " (3)"... */
@@ -504,7 +568,7 @@ const servidor = http.createServer(async (req, res) => {
     if (rota === "acao" && req.method === "POST") {
       const a = lerAcao(fonte, await lerCorpo(req));
       if (!a) return responder(res, 400, { ok: false, motivo: "ação inválida" });
-      console.log(`quests: ${fonte.id} ${a.nome}${a.parametros.id ? ` ${a.parametros.id}` : ""}`);
+      console.log(`nova aba: ${fonte.id} ${a.nome}${a.parametros.id ? ` ${a.parametros.id}` : ""}`);
       return responder(res, 200, await a.fazer(a.parametros));
     }
     responder(res, 404, { ok: false });

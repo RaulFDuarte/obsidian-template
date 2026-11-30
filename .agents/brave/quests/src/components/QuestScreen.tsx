@@ -21,6 +21,8 @@ interface QuestScreenProps {
   /** Button labels, for flows where done/snooze/skip mean something more
    * specific (a focus session ends rather than "completes"). */
   labels?: { complete: string; snooze: string; skip: string };
+  /** Label above the title; by default the quest's type. */
+  kicker?: string;
   /** Extra content below the buttons (focus mode: note field and key legend). */
   children?: ReactNode;
   onComplete: () => void;
@@ -52,12 +54,13 @@ export function QuestScreen({
   timer,
   notice,
   labels = DEFAULT_LABELS,
+  kicker,
   children,
   onComplete,
   onSkip,
   onSnooze,
 }: QuestScreenProps) {
-  const typeLabel = quest.type === 'main' ? 'MAIN QUEST' : 'SIDE QUEST';
+  const typeLabel = kicker ?? (quest.type === 'main' ? 'MISSÃO PRINCIPAL' : 'MISSÃO SECUNDÁRIA');
 
   return (
     <div className={`quest-screen quest-screen--${quest.type}`}>

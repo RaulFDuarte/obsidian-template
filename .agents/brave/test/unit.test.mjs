@@ -7,7 +7,12 @@ import os from "node:os";
 import path from "node:path";
 import { lerConfig, lerConfigEnviada, gravarConfig, normalizar } from "../config.mjs";
 import { comCache, lerAcao } from "../fontes/base.mjs";
-import { criarBacklog, criarFoco, itensBacklog, rankings } from "../fontes/backlog.mjs";
+import { criarFoco, itensBacklog, rankings } from "../fontes/backlog.mjs";
+import { criarMissoes, itensTarefas } from "../fontes/missoes.mjs";
+import { criarAgenda, horaDoTitulo, itensAgenda } from "../fontes/agenda.mjs";
+import { buscarNewsletter } from "../fontes/dodia.mjs";
+import { lerFeed } from "../fontes/rss.mjs";
+import { gerenciada } from "../modelo.mjs";
 import { criarRotina, lerRotinas, linhasHistorico, marcarNaRotina, ultimasVezes, zerarRotina } from "../fontes/rotina.mjs";
 import { criarYoutube } from "../fontes/youtube.mjs";
 import { extrairInicial, extrairVideos } from "../extension/youtube.js";
@@ -101,6 +106,11 @@ test("em espera não abre, mas mantém a nota", () => {
   const r = fechado({ podeAbrir: () => false, notas: [{ id: "n", arquivo: "G", cor: "red", estado: "fechado", itens: i("a", "b"), resto: "" }] });
   assert.deepEqual(r.abrir, []);
   assert.deepEqual(r.grava[0].itens.map((x) => x.url), ["a", "b"]);
+});
+test("ciclo durante a abertura não esquece de fechar depois", () => {
+  const b = { arquivo: "G", titulo: "G", cor: "red", estado: "fechado", itens: i("a"), groupId: null, guid: "g1", fecharDepois: true };
+  const r = fechado({ podeAbrir: () => false, estado: { grupos: { n: b }, soltas: { itens: i("x") } }, notas: [{ id: "n", arquivo: "G", cor: "red", estado: "fechado", itens: i("a", "b"), resto: "" }] });
+  assert.equal(r.novoEstado.grupos.n.fecharDepois, true);
 });
 test("nota renomeada e fechada preserva a diferença até aplicar", () => {
   const r = fechado({ notas: [{ id: "n", arquivo: "H", cor: "red", estado: "fechado", itens: i("a"), resto: "" }] });
@@ -200,7 +210,7 @@ test("backlog: só notas vivas, campos do frontmatter e tocado com recuo para o 
 });
 test("ação: cada fonte valida as próprias, só formatos válidos passam", () => {
   const eco = (p) => p;
-  const backlog = criarBacklog({ abrir: eco, adiar: eco, nota: eco, priorizar: eco });
+  const backlog = criarMissoes({ estado: path.join(os.tmpdir(), "nao-existe-missoes.json"), hoje: () => "2026-11-30" });
   const foco = criarFoco({ encerrar: eco, irAoGrupo: eco });
   const youtube = criarYoutube({ cache: null, conectado: () => false, desatualizada: () => null });
   const ler = (fonte, c) => lerAcao(fonte, c)?.parametros ?? null;
@@ -216,6 +226,9 @@ test("ação: cada fonte valida as próprias, só formatos válidos passam", () 
   assert.deepEqual(ler(backlog, { acao: "priorizar", prioridades: { a: 1516, b: 1484 } }), { prioridades: { a: 1516, b: 1484 } });
   assert.equal(ler(backlog, { acao: "priorizar", prioridades: { a: "1516\nestado: apagado" } }), null);
   assert.equal(ler(backlog, { acao: "priorizar", prioridades: { "a\nb": 1 } }), null);
+  assert.deepEqual(ler(backlog, { acao: "agendar", id: "t-abc123", data: "2026-12-01" }), { id: "t-abc123", data: "2026-12-01" });
+  assert.equal(ler(backlog, { acao: "agendar", id: "x", data: "2026-11-29" }), null); // no passado
+  assert.equal(ler(backlog, { acao: "nota", id: "t-abc123", texto: "oi" }), null); // tarefa não tem nota
   assert.deepEqual(ler(youtube, { acao: "remover", videoId: "fOT0BUpITw8" }), { videoId: "fOT0BUpITw8" });
   assert.equal(ler(youtube, { acao: "remover", videoId: "../x" }), null);
   assert.deepEqual(ler(foco, { acao: "encerrar" }), {});
@@ -343,25 +356,33 @@ test("rotina: virada do dia grava o histórico, zera a nota e só uma vez", () =
   fs.rmSync(dir, { recursive: true });
 });
 
-test("config: seções conhecidas uma vez, as novas entram ativas no fim, apps validados", () => {
-  assert.deepEqual(normalizar(), { secoes: [{ id: "rotina", ativa: true }, { id: "backlog", ativa: true }, { id: "youtube", ativa: true }], apps: [] });
-  assert.deepEqual(normalizar({ secoes: [{ id: "youtube", ativa: false }, { id: "x" }, { id: "youtube" }], apps: [{ nome: " A ", url: "https://a.b" }, { nome: "js", url: "javascript:alert(1)" }] }), {
-    secoes: [{ id: "youtube", ativa: false }, { id: "rotina", ativa: true }, { id: "backlog", ativa: true }],
-    apps: [{ nome: "A", url: "https://a.b" }],
+const s = (id, ativa, largura) => ({ id, ativa, largura });
+test("config: seções conhecidas uma vez, as novas entram ativas no fim, nomes antigos valem, listas validadas", () => {
+  const vazia = { apps: [], canais: [], feeds: [] };
+  assert.deepEqual(normalizar(), { secoes: [s("hoje", true, 3), s("missoes", true, 4), s("youtube", true, 3), s("dodia", true, 2)], ...vazia });
+  assert.deepEqual(normalizar({
+    secoes: [{ id: "youtube", ativa: false }, { id: "x" }, { id: "youtube" }, { id: "backlog", largura: 6 }, { id: "rotina", largura: 40 }],
+    apps: [{ nome: " A ", url: "https://a.b" }, { nome: "js", url: "javascript:alert(1)" }],
+    canais: [{ url: "https://www.youtube.com/@x" }, { url: "ftp://y" }],
+  }), {
+    secoes: [s("youtube", false, 3), s("missoes", true, 6), s("hoje", true, 3), s("dodia", true, 2)],
+    apps: [{ nome: "A", url: "https://a.b" }], canais: [{ url: "https://www.youtube.com/@x" }], feeds: [],
   });
-  const ok = { secoes: [{ id: "backlog", ativa: true }, { id: "rotina", ativa: false }, { id: "youtube", ativa: true }], apps: [] };
+  const ok = { secoes: [s("missoes", true, 4), s("hoje", false, 3), s("youtube", true, 3), s("dodia", true, 2)], apps: [], canais: [], feeds: [{ nome: "Q", url: "https://q.org/feed" }] };
   assert.deepEqual(lerConfigEnviada(ok), ok);
   assert.equal(lerConfigEnviada({ ...ok, secoes: ok.secoes.slice(1) }), null);
   assert.equal(lerConfigEnviada({ ...ok, secoes: [...ok.secoes.slice(1), ok.secoes[1]] }), null);
   assert.equal(lerConfigEnviada({ ...ok, apps: [{ nome: "x", url: "file:///etc/passwd" }] }), null);
-  assert.equal(lerConfigEnviada({ ...ok, secoes: [{ id: "backlog", ativa: "sim" }, ...ok.secoes.slice(1)] }), null);
+  assert.equal(lerConfigEnviada({ ...ok, secoes: [s("missoes", "sim", 4), ...ok.secoes.slice(1)] }), null);
+  assert.equal(lerConfigEnviada({ ...ok, secoes: [s("missoes", true, 1), ...ok.secoes.slice(1)] }), null);
+  assert.equal(lerConfigEnviada({ ...ok, feeds: undefined }), null);
 });
 
 test("config: gravar preserva as outras chaves e recusa arquivo ilegível", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "config-"));
   const f = `${dir}/flow.config.json`;
   fs.writeFileSync(f, JSON.stringify({ weekStart: "mon", brave: { apps: [] } }));
-  const cfg = normalizar({ secoes: [{ id: "youtube", ativa: false }] });
+  const cfg = normalizar({ secoes: [{ id: "youtube", ativa: false, largura: 3 }] });
   gravarConfig(f, cfg);
   assert.deepEqual(JSON.parse(fs.readFileSync(f, "utf8")), { weekStart: "mon", brave: cfg });
   assert.deepEqual(lerConfig(f), cfg);
@@ -419,4 +440,71 @@ test("Projetos: 🏅 com a posição depois do estado, trocada no lugar e sem vi
   assert.equal(r, "- [ ] 🟢 🏅3 [[P/B/Kiro|Kiro]] #estudo\n- [ ] ⚪ 🏅1 [[P/B/Delta|Delta]]\n- [ ] 🟢 [[P/B/Novo|Novo]]");
   assert.equal(marcarEstados(r, "P/B", { Kiro: "aberto", Delta: "fechado", Novo: "aberto" }, { Kiro: 3, Delta: 1 }), r);
   assert.ok(!/#\d/.test(r));
+});
+
+const PROJ = [
+  "### 📋️ Sem Categoria",
+  "- [ ] solta ➕ 2026-11-10",
+  "- [ ] Dentista 9h ⏳ 2026-11-30",
+  "- [ ] atrasada 📅 2026-11-28",
+  "- [ ] futura ⏳ 2026-12-05",
+  "- [ ] 🟢 [[Prática/Tarefas/Brave/Grupo|Grupo]] ⏳ 2026-11-30",
+  "- [ ] ⚪ [[Prática/Tarefas/Brave/Livre|Livre]]",
+  "## 🏠 Casa",
+  "- [ ] 🧱 Épico",
+  "\t- [ ] tirar fotos",
+  "\t- [x] feita",
+  "- [ ] Outro",
+  "\t- [ ] tirar fotos",
+  "- [ ] Datado ⏳ 2026-12-10",
+  "\t- [ ] filha de datado",
+  "",
+].join("\n");
+
+test("missões: folhas sem data, épicos e grupos de fora, ids estáveis e distintos", async () => {
+  const { projetosJs } = await import("../fontes/missoes.mjs");
+  const { semData, datadas } = projetosJs.missoes(PROJ);
+  assert.deepEqual(semData.map((t) => [t.titulo, t.categoria, t.epico]), [["solta", null, null], ["tirar fotos", "Casa", "Épico"], ["tirar fotos", "Casa", "Outro"]]);
+  assert.equal(new Set(semData.map((t) => t.id)).size, 3);
+  assert.deepEqual(datadas.map((d) => d.titulo), ["Dentista 9h", "atrasada", "futura", "Grupo", "Datado"]);
+  const id = semData[2].id;
+  const agendado = projetosJs.agendarTarefa(PROJ, id, "2026-12-01");
+  assert.ok(agendado.includes(`\t- [ ] tirar fotos 🆔 ${id} ⏳ 2026-12-01`));
+  assert.equal(agendado.split("\n").filter((l, i) => l !== PROJ.split("\n")[i]).length, 1); // só a linha dela
+  assert.equal(projetosJs.missoes(agendado).semData.length, 2);
+  assert.equal(projetosJs.agendarTarefa(agendado, id, "2026-12-02").match(/⏳ 2026-12-02/g).length, 1); // troca, não soma
+  assert.ok(projetosJs.agendarGrupo(PROJ, "Livre", "2026-12-03").includes("[[Prática/Tarefas/Brave/Livre|Livre]] 🆔"));
+  assert.ok(projetosJs.concluirTarefaId(PROJ, semData[0].id, "2026-11-30").includes("- [x] solta ➕ 2026-11-10 🆔"));
+  const grupo = projetosJs.tarefaParaGrupo(PROJ, semData[0].id, "Prática/Tarefas/Brave", "solta");
+  assert.ok(grupo.includes(`- [ ] [[Prática/Tarefas/Brave/solta|solta]] ➕ 2026-11-10 🆔 ${semData[0].id}`));
+  assert.equal(projetosJs.agendarTarefa(PROJ, "naoexiste", "2026-12-01"), null);
+});
+
+test("missões: tarefas no formato dos grupos, com estado próprio e 'parada desde' da criação", () => {
+  const r = itensTarefas([{ id: "abc", titulo: "solta", categoria: "Casa", epico: null, criada: "2026-11-10" }, { id: "def", titulo: "nova", categoria: null, epico: "É", criada: null }],
+    { abc: { prioridade: 1531, revisar: "2026-12-01", adiamentos: 1 }, def: { vistaEm: Date.UTC(2026, 10, 20) } }, Date.UTC(2026, 10, 30));
+  assert.deepEqual(r.map((t) => [t.id, t.tipo, t.prioridade, t.revisar, t.adiamentos, t.tocadoEm.slice(0, 10)]), [["t-abc", "tarefa", 1531, "2026-12-01", 1, "2026-11-10"], ["t-def", "tarefa", 1500, null, 0, "2026-11-20"]]);
+});
+
+test("agenda: hoje e atrasadas, hora do texto, grupo pelo nome da nota", async () => {
+  const { projetosJs } = await import("../fontes/missoes.mjs");
+  const r = itensAgenda(projetosJs.missoes(PROJ).datadas, "2026-11-30", [{ arquivo: "Grupo", id: "g1" }]);
+  assert.deepEqual(r.map((x) => [x.titulo, x.hora, x.atrasada, x.prazo, x.grupo]), [["Dentista 9h", "09:00", false, false, null], ["atrasada", null, true, true, null], ["Grupo", null, false, false, "g1"]]);
+  assert.deepEqual(["às 14:30", "9h15 ok", "100h de curso", "2027.1", "Reunião 14h"].map(horaDoTitulo), ["14:30", "09:15", null, null, "14:00"]);
+  const agenda = criarAgenda({});
+  assert.equal(lerAcao(agenda, { acao: "concluir", id: "g1" }), null); // só tarefas do Projetos
+});
+
+test("rss: RSS e Atom, com entidades e CDATA", async () => {
+  const rss = "<rss><channel><title>News</title><item><title><![CDATA[A &amp; B]]></title><link>https://n.org/1</link><description>&lt;p&gt;Oi&lt;/p&gt;</description></item></channel></rss>";
+  assert.deepEqual(lerFeed(rss).map((i) => [i.titulo, i.url, i.resumo]), [["A & B", "https://n.org/1", "Oi"]]);
+  const atom = '<feed><title>Canal</title><entry><yt:videoId>abc123def</yt:videoId><title>Vídeo</title><link rel="alternate" href="https://www.youtube.com/watch?v=abc123def"/><author><name>Canal</name></author><published>2026-11-27T08:00:00+00:00</published></entry></feed>';
+  assert.deepEqual(lerFeed(atom)[0], { titulo: "Vídeo", url: "https://www.youtube.com/watch?v=abc123def", resumo: "", data: "2026-11-27T08:00:00+00:00", videoId: "abc123def", thumb: null, canal: "Canal" });
+  assert.equal(await buscarNewsletter([], "2026-11-30"), null);
+});
+
+test("página de missão é aba gerenciada; outras páginas da extensão não", () => {
+  assert.ok(gerenciada(`chrome-extension://${"a".repeat(32)}/quests/index.html?missao=ab12cd34`));
+  assert.ok(!gerenciada(`chrome-extension://${"a".repeat(32)}/quests/index.html`));
+  assert.ok(!gerenciada("chrome://newtab/"));
 });

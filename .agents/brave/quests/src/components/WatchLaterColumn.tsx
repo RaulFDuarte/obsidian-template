@@ -16,11 +16,12 @@ interface WatchLaterColumnProps {
   onRefresh: () => void;
 }
 
-/** "Assistir mais tarde" column: a few videos from YouTube's Watch Later.
+/** "Assistir mais tarde" column: a few videos from YouTube's Watch Later,
+ * after the newest of each followed channel (a border of their own).
  * Presentational; which videos and what the keys do come from upstream
  * (watchLater.ts, Home.tsx, App.tsx). */
 export function WatchLaterColumn({ view, selected, onSelect, onOpen, onRemove, onRefresh }: WatchLaterColumnProps) {
-  const label = <span className="watch-later__label">ASSISTIR MAIS TARDE</span>;
+  const label = <span className="section-label">ASSISTIR MAIS TARDE</span>;
 
   if (view.kind === 'loading') {
     return (
@@ -64,7 +65,7 @@ export function WatchLaterColumn({ view, selected, onSelect, onOpen, onRemove, o
         {view.videos.map((video, index) => (
           <li
             key={video.id}
-            className={`watch-later__video${index === selected ? ' watch-later__video--selected' : ''}`}
+            className={`watch-later__video${video.followed ? ' watch-later__video--followed' : ''}${index === selected ? ' watch-later__video--selected' : ''}`}
             onMouseEnter={() => onSelect(index)}
           >
             <button type="button" className="watch-later__open" onClick={() => onOpen(video.id)}>
@@ -74,11 +75,14 @@ export function WatchLaterColumn({ view, selected, onSelect, onOpen, onRemove, o
               </span>
               <span className="watch-later__text">
                 <span className="watch-later__title">{video.title}</span>
-                <span className="watch-later__channel">{video.channel}</span>
+                <span className="watch-later__channel">
+                  {video.followed && <span className="watch-later__followed">● seguido · </span>}
+                  {video.channel}
+                </span>
               </span>
             </button>
             <button type="button" className="watch-later__remove" onClick={() => onRemove(video.id)}>
-              Remover
+              {video.followed ? 'Dispensar' : 'Remover'}
             </button>
           </li>
         ))}

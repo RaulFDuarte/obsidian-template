@@ -6,10 +6,13 @@
   "modelo": { "claude": "haiku", "kiro": "" },
   "brave": {
     "secoes": [
-      { "id": "rotina", "ativa": true },
-      { "id": "backlog", "ativa": true },
-      { "id": "youtube", "ativa": true }
+      { "id": "hoje", "ativa": true, "largura": 3 },
+      { "id": "missoes", "ativa": true, "largura": 4 },
+      { "id": "youtube", "ativa": true, "largura": 3 },
+      { "id": "dodia", "ativa": true, "largura": 2 }
     ],
-    "apps": []
+    "apps": [{ "nome": "Agenda", "url": "https://calendar.google.com" }],
+    "canais": [{ "url": "https://www.youtube.com/@TwoMinutePapers" }],
+    "feeds": [{ "nome": "Quanta", "url": "https://www.quantamagazine.org/feed/" }]
   }
 }

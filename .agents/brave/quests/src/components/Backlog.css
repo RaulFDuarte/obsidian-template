@@ -12,13 +12,6 @@
   gap: 0.5rem;
 }
 
-.backlog__label {
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  letter-spacing: 0.2em;
-  color: var(--accent-side);
-}
-
 .backlog__done {
   font-size: clamp(1.5rem, 4vw, 2.25rem);
   font-weight: 700;
@@ -34,18 +27,17 @@
 
 .backlog__cards {
   list-style: none;
-  margin: 1.5rem 0 0;
+  margin: 1.1rem 0 0;
   padding: 0;
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: var(--row-gap, 0.6rem);
+  gap: 0.5rem;
   text-align: left;
 }
 
 .backlog__card {
   position: relative;
-  min-height: var(--card-row, auto);
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -123,6 +115,48 @@
   text-transform: uppercase;
 }
 
+.backlog__epic {
+  max-width: 14rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.backlog__hint {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  color: var(--ink-muted);
+}
+
+/* Day picker (D): today and the next 6 days, ←/→ and Enter. */
+.backlog__picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0 1.1rem 0.75rem;
+}
+
+.backlog__day {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  padding: 0.3rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ink-muted) 50%, transparent);
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+
+.backlog__day:hover,
+.backlog__day--chosen {
+  border-color: var(--accent-main);
+  color: var(--ink);
+}
+
+.backlog__day--chosen {
+  background: color-mix(in srgb, var(--accent-main) 22%, transparent);
+}
+
 .backlog__has-notes {
   color: var(--ink);
 }
@@ -159,8 +193,26 @@
 
 /* Visible where it can be used: on the selected card (keyboard or hover) or when tabbed to. */
 .backlog--active .backlog__card--selected .backlog__postpone,
+.backlog__card:hover .backlog__postpone,
 .backlog__postpone:focus-visible {
   opacity: 1;
+}
+
+/* Over the card's corner, not beside it: a narrow column can't spare the width. */
+.backlog__actions {
+  position: absolute;
+  top: 0.45rem;
+  right: 0.45rem;
+  display: flex;
+  gap: 0.35rem;
+}
+
+.backlog__actions .backlog__postpone {
+  background: var(--surface-solid);
+}
+
+.backlog__actions .backlog__postpone {
+  margin-right: 0;
 }
 
 .backlog__postpone:hover {

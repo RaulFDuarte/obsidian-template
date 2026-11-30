@@ -2,8 +2,11 @@
 export const SOLTAS = "_Soltas_";
 const ID_SOLTAS = "soltas";
 
+// A página de uma missão (tarefa do Projetos que virou grupo) é uma aba de verdade do grupo: a própria nova
+// aba da extensão, em foco naquela missão.
+const PAGINA_MISSAO = /^chrome-extension:\/\/[a-p]{32}\/quests\/index\.html\?missao=[\w-]+$/;
 export function gerenciada(url) {
-  return !!url && !/^(chrome|brave):\/\/newtab|^about:blank|^chrome-extension:/.test(url);
+  return !!url && (PAGINA_MISSAO.test(url) || !/^(chrome|brave):\/\/newtab|^about:blank|^chrome-extension:/.test(url));
 }
 
 const chaves = (lista) => {
@@ -178,7 +181,8 @@ function passo({ snap, loja, notas, soltas, estado, statusTarefa, novoId, podeAb
       const seq = (x) => x.map((i) => i.url).join("\n");
       const corNota = !!base && !!nota.cor && nota.cor !== base.cor;
       const pendente = !!base && (seq(m.itens) !== seq(l.itens) || notaRenomeada || corNota);
-      const fecharDepois = pendente && pedirAbertura(l.titulo);
+      // Um ciclo que roda entre o pedido de abertura e o grupo aparecer não pode esquecer que ele volta a fechar.
+      const fecharDepois = pendente && (pedirAbertura(l.titulo) || !!base?.fecharDepois);
       return salvar("fechado", m.itens, {
         titulo: l.titulo, cor: corNota ? nota.cor : l.cor || nota.cor, baseItens: l.itens,
         sobre: { ...(notaRenomeada ? { arquivo: base.arquivo } : {}), ...(corNota ? { cor: base.cor } : {}), ...(fecharDepois ? { fecharDepois: true } : {}) },

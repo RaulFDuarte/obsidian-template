@@ -29,7 +29,9 @@ const FOTOS = process.env.FLOW_BRAVE_FOTOS ?? path.join(os.tmpdir(), "flow-brave
 fs.mkdirSync(FOTOS, { recursive: true });
 const NOTAS = `${VAULT}/Prática/Tarefas/Brave`, PROJ = `${VAULT}/Prática/Projetos.md`, CAIXA = `${VAULT}/Prática/Caixa de Entrada.md`;
 fs.mkdirSync(NOTAS, { recursive: true });
-fs.writeFileSync(PROJ, "### 📋️ Sem Categoria\n- [ ] existente\n");
+const HOJE = new Date().toLocaleDateString("sv-SE");
+// Na agenda de hoje: uma com hora no texto (entra no horário) e uma sem (entra no "agora").
+fs.writeFileSync(PROJ, `### 📋️ Sem Categoria\n- [ ] existente ⏳ ${HOJE}\n- [ ] Dentista 9h ⏳ ${HOJE}\n`);
 fs.writeFileSync(CAIXA, "---\nprocessar-inbox: idle\n---\n## 🗂️ Para categorizar\n");
 // Config com outra chave (das skills): o serviço tem de preservá-la ao gravar a da nova aba.
 const CONFIG = `${VAULT}/.agents/flow.config.json`;
@@ -55,6 +57,23 @@ const web = http.createServer(async (q, r) => {
     r.writeHead(200, { "content-type": "text/html" });
     return r.end(`<title>brain.fm</title><script>setTimeout(()=>{const b=document.createElement("button");b.setAttribute("aria-label","Play");b.textContent="▶";b.onclick=()=>{const t=b.getAttribute("aria-label")==="Play";b.setAttribute("aria-label",t?"Pause":"Play");document.title=t?"tocando":"pausado"};document.body.append(b)},1500)</script>`);
   }
+  // Leituras do dia: a Wikipedia em português não tem artigo destacado (como a de verdade), a inglesa tem.
+  if (q.url.startsWith("/wiki/")) {
+    r.writeHead(200, { "content-type": "application/json" });
+    return r.end(JSON.stringify(q.url.startsWith("/wiki/pt/") ? {} : { tfa: { titles: { normalized: "Ponte de Königsberg" }, extract: "Problema de 1736 sobre atravessar as sete pontes da cidade uma vez só. Euler provou que era impossível e fundou a teoria dos grafos.", content_urls: { desktop: { page: U("artigo") } } } }));
+  }
+  if (q.url === "/leetcode") {
+    r.writeHead(200, { "content-type": "application/json" });
+    return r.end(JSON.stringify({ data: { activeDailyCodingChallengeQuestion: { link: "/problems/merge-intervals/", question: { title: "Merge Intervals", difficulty: "Medium", acRate: 49.6, topicTags: [{ name: "Array" }, { name: "Sorting" }] } } } }));
+  }
+  if (q.url === "/feed.xml") {
+    r.writeHead(200, { "content-type": "application/rss+xml" });
+    return r.end(`<rss><channel><title>Boletim</title><item><title>O que é um primo &quot;regular&quot;?</title><link>${U("boletim/1")}</link><description><![CDATA[<p>Uma ideia de Kummer que ainda rende.</p>]]></description></item></channel></rss>`);
+  }
+  if (q.url.startsWith("/yt/feeds/videos.xml")) { // canal seguido: um vídeo de ontem
+    r.writeHead(200, { "content-type": "application/atom+xml" });
+    return r.end(`<feed><title>Two Minute Papers</title><entry><yt:videoId>seguido01</yt:videoId><title>Nova técnica de renderização</title><link rel="alternate" href="${U("yt/watch?v=seguido01")}"/><author><name>Two Minute Papers</name></author><published>${new Date(Date.now() - 86400000).toISOString()}</published><media:group><media:thumbnail url="${U("yt/thumb/5.svg")}" width="480" height="360"/></media:group></entry></feed>`);
+  }
   if (q.url.startsWith("/yt/")) {
     const thumb = (id) => U(`yt/thumb/${id}.svg`);
     if (q.url.startsWith("/yt/thumb/")) {
@@ -76,7 +95,10 @@ const web = http.createServer(async (q, r) => {
 let srv = null;
 function ligarServico() {
   srv = spawn("node", [`${RAIZ}/servico.mjs`], {
-    env: { ...process.env, FLOW_BRAVE_VAULT: VAULT, FLOW_BRAVE_PORTA: PORTA, FLOW_BRAVE_PERFIL: `${PROF}/Default`, XDG_STATE_HOME: `${BASE}/state` },
+    env: {
+      ...process.env, FLOW_BRAVE_VAULT: VAULT, FLOW_BRAVE_PORTA: PORTA, FLOW_BRAVE_PERFIL: `${PROF}/Default`, XDG_STATE_HOME: `${BASE}/state`,
+      FLOW_BRAVE_WIKIPEDIA: U("wiki/{idioma}/{data}"), FLOW_BRAVE_LEETCODE: U("leetcode"),
+    },
     stdio: ["ignore", fs.openSync(`${BASE}/srv.log`, "a"), fs.openSync(`${BASE}/srv.log`, "a")],
   });
 }
@@ -122,8 +144,19 @@ const criarGrupo = (titulo, urls, cor = "blue") => ev(`(async()=>{const w=(await
 const nota = (n) => { try { return fs.readFileSync(`${NOTAS}/${n}.md`, "utf8"); } catch { return null; } };
 const editar = (n, f) => fs.writeFileSync(`${NOTAS}/${n}.md`, f(nota(n)));
 
-// Nova aba como o Ctrl+T: abre a página do Quests e devolve um controle por CDP dela.
-const novaAba = () => abrirPagina("chrome://newtab/");
+// Hora da aba por fuso (o relógio da página, não o do serviço).
+const fusoPara = (hora) => { let x = hora - new Date().getUTCHours(); if (x < -12) x += 24; if (x > 14) x -= 24; return x === 0 ? "Etc/GMT" : `Etc/GMT${x > 0 ? "-" : "+"}${Math.abs(x)}`; };
+// Nova aba como o Ctrl+T: abre a página e devolve um controle por CDP dela. Se o teste roda na janela do
+// bloco do almoço (12:00), a aba vai para as 17h: o modo padrão (mosaico) não pode depender da hora do teste.
+async function novaAba() {
+  const pg = await abrirPagina("chrome://newtab/");
+  const h = new Date().getHours();
+  if (h >= 11 && h < 15) {
+    await pg.cdp("Emulation.setTimezoneOverride", { timezoneId: fusoPara(17) });
+    await pg.cdp("Page.reload");
+  }
+  return pg;
+}
 async function abrirPagina(url) {
   const t = await (await fetch(`http://127.0.0.1:${CDP}/json/new?${url}`, { method: "PUT" })).json();
   const ws = new WebSocket(t.webSocketDebuggerUrl);
@@ -153,6 +186,7 @@ async function abrirPagina(url) {
       fs.writeFileSync(f, Buffer.from(r.result.data, "base64"));
       console.log(`foto ${f}`);
     },
+    secao: () => pg.ev(`document.querySelector(".mosaic__cell--active")?.dataset.section ?? null`),
     cards: () => pg.ev(`[...document.querySelectorAll(".backlog__card")].map(c=>({t:c.querySelector(".backlog__title").textContent,meta:c.querySelector(".backlog__meta").textContent,sel:c.classList.contains("backlog__card--selected")}))`),
     videos: () => pg.ev(`[...document.querySelectorAll(".watch-later__video")].map(c=>({t:c.querySelector(".watch-later__title").textContent,sel:c.classList.contains("watch-later__video--selected")}))`),
     texto: (sel) => pg.ev(`document.querySelector(${JSON.stringify(sel)})?.textContent ?? null`),
@@ -160,9 +194,22 @@ async function abrirPagina(url) {
   };
   return pg;
 }
-/** Leva a seleção até o card com o título, pelo teclado. */
-async function selecionar(pg, titulo) {
+/** Leva o teclado até a seção (← e → no mosaico). */
+async function irPara(pg, secao) {
   for (let i = 0; i < 6; i++) {
+    const ordem = await pg.ev(`[...document.querySelectorAll(".mosaic__cell")].map(c=>c.dataset.section)`);
+    const atual = await pg.secao();
+    if (atual === secao) return true;
+    if (!ordem?.includes(secao)) return false;
+    await pg.tecla(ordem.indexOf(secao) > ordem.indexOf(atual) ? "ArrowRight" : "ArrowLeft");
+    await sleep(100);
+  }
+  return false;
+}
+/** Leva a seleção até o card de Missões com o título, pelo teclado. */
+async function selecionar(pg, titulo) {
+  await irPara(pg, "missoes");
+  for (let i = 0; i < 8; i++) {
     const c = await pg.cards();
     if (c?.find((x) => x.sel)?.t === titulo) return true;
     if (!c?.some((x) => x.t === titulo)) return false;
@@ -175,7 +222,7 @@ async function selecionar(pg, titulo) {
 async function abaCom(titulo) {
   for (let i = 0; i < 8; i++) {
     const pg = await novaAba();
-    await espera(`nova aba ${i} carrega o backlog`, async () => (await pg.cards())?.length > 0 || (await pg.ev(`!!document.querySelector(".backlog--empty")`)), 15000);
+    await espera(`nova aba ${i} carrega as missões`, async () => (await pg.cards())?.length > 0 || (await pg.ev(`!!document.querySelector(".backlog--empty")`)), 15000);
     if ((await pg.cards()).some((c) => c.t === titulo)) return pg;
     await pg.fechar();
   }
@@ -198,6 +245,7 @@ async function espera(desc, cond, ms = 20000) {
   const fim = Date.now() + ms; let ult;
   while (Date.now() < fim) { try { ult = await cond(); if (ult) { console.log(`ok   ${desc}`); return ult; } } catch (e) { ult = e.message; } await sleep(400); }
   falhas++; console.log(`FALHA ${desc} (último: ${JSON.stringify(ult)})`);
+  try { console.log(`      grupos abertos: ${JSON.stringify((await estado()).grupos.map((g) => g.t))}`); } catch {}
 }
 const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const estavel = async (desc, cond, ms = 8000) => { // a condição precisa continuar valendo
@@ -236,8 +284,8 @@ try {
   await espera("nota com campos do usuário vira grupo", async () => (await noGrupo("Estudar grafos"))?.length === 2);
   await espera("títulos das abas chegam à nota", () => nota("Estudar grafos")?.includes("[pg /g2]"));
   await espera("e o serviço preserva categoria e motivo", () => /estado: aberto/.test(nota("Estudar grafos") ?? "") && nota("Estudar grafos").includes("categoria: Estudos") && nota("Estudar grafos").includes("motivo: base para a prova"));
-  const recusaHttp = await fetch(`http://127.0.0.1:${PORTA}/secao/backlog`, { headers: { origin: "https://site-malicioso.example" } }).then((r) => r.status);
-  if (recusaHttp === 403) console.log("ok   página web não lê o backlog"); else { falhas++; console.log(`FALHA backlog aberto a outra origem (${recusaHttp})`); }
+  const recusaHttp = await fetch(`http://127.0.0.1:${PORTA}/secao/missoes`, { headers: { origin: "https://site-malicioso.example" } }).then((r) => r.status);
+  if (recusaHttp === 403) console.log("ok   página web não lê as missões"); else { falhas++; console.log(`FALHA missões abertas a outra origem (${recusaHttp})`); }
 
   // 7 grupos no backlog: Pesquisa, Estudar grafos e estes 5 (os 3 primeiros vão ao box de comparação).
   const PARA_COMPARAR = ["Ler artigo", "Planejar viagem", "Revisar contrato"];
@@ -249,41 +297,44 @@ try {
   await espera("YouTube sem login: mensagem com o que fazer, não carregando eterno", async () => (await pg.texto(".watch-later"))?.includes("Entre na sua conta em youtube.com") && (await pg.texto(".watch-later__retry"))?.includes("tentar de novo"), 30000);
   await pg.foto("00-youtube-sem-login");
   ytLogado = true;
-  await pg.tecla("u");
+  await pg.tecla("u"); // de qualquer seção: Hoje não tem o que atualizar, então atualiza as que têm
   await espera("U tenta de novo e traz 6 vídeos (página + continuação)", async () => (await pg.videos())?.length === 6, 30000);
   const duracoesVistas = await pg.ev(`[...document.querySelectorAll(".watch-later__duration")].map(d=>d.textContent)`);
   const faixas = duracoesVistas.map((d) => (segundos(d) <= 600 ? "c" : segundos(d) <= 1500 ? "m" : "l")).join("");
   if (faixas === "ccmmll" && duracoesVistas.every((d, i) => i === 0 || segundos(d) >= segundos(duracoesVistas[i - 1]))) console.log(`ok   vídeos: 2 curtos, 2 médios, 2 longos, do mais curto ao mais longo (${duracoesVistas.join(" ")})`);
   else { falhas++; console.log(`FALHA faixas de duração: ${duracoesVistas.join(" ")}`); }
-  await espera("7 cards no backlog", async () => (await pg.cards()).length === 7);
-  await espera("sem Rotinas.md, a página diz como começar", async () => (await pg.texto(".home__notice"))?.includes("Crie Prática/Rotinas.md"));
+  await espera("7 cards em Missões", async () => (await pg.cards()).length === 7);
+  await espera("sem Rotinas.md, Hoje diz como começar", async () => (await pg.texto(".today"))?.includes("Crie Prática/Rotinas.md"));
+  const linhasHoje = () => pg.ev(`[...document.querySelectorAll(".today__row")].map(r=>r.querySelector(".today__title").textContent)`);
+  await espera("Hoje tem a agenda do Projetos, com a hora do texto", async () => { const l = await linhasHoje(); return l?.length === 2 && l[0] === "Dentista 9h" && l.includes("existente"); });
+  await espera("Do dia: artigo da Wikipedia (da inglesa, a portuguesa não tem) e desafio do LeetCode", async () => /Ponte de Königsberg/.test(await pg.texto(".daily")) && /Merge Intervals/.test(await pg.texto(".daily")) && !(await pg.ev(`!!document.querySelector(".daily__read--newsletter")`)));
+  if ((await pg.ev(`document.querySelectorAll(".daily__read--expanded").length`)) === 1) console.log("ok   uma leitura do dia expandida, as outras recolhidas"); else { falhas++; console.log("FALHA leituras expandidas"); }
+  const larguras = await pg.ev(`[...document.querySelectorAll(".mosaic__cell")].map(c=>c.dataset.section+":"+c.style.gridColumn)`);
+  if (igual(larguras, ["hoje:span 3", "missoes:span 4", "youtube:span 3", "dodia:span 2"])) console.log("ok   mosaico de 12 colunas com as larguras padrão"); else { falhas++; console.log(`FALHA mosaico: ${JSON.stringify(larguras)}`); }
+  await pg.foto("01-mosaico");
   fs.writeFileSync(ROTINAS, TEXTO_ROTINAS);
-  const alturas = await pg.ev(`(()=>{const m=(s)=>{const l=[...document.querySelectorAll(s)];const a=l[0].getBoundingClientRect(),b=l.at(-1).getBoundingClientRect();return {topo:a.top,base:b.bottom}};return {cards:m(".backlog__card"),videos:m(".watch-later__video")}})()`);
-  if (Math.abs(alturas.cards.topo - alturas.videos.topo) < 1 && Math.abs(alturas.cards.base - alturas.videos.base) < 1) console.log(`ok   7 cards e 6 vídeos com a mesma altura (${Math.round(alturas.cards.base - alturas.cards.topo)}px)`);
-  else { falhas++; console.log(`FALHA alturas das colunas: ${JSON.stringify(alturas)}`); }
   const pgT = await novaAba();
-  // Sem rolagem: a nova aba inteira (bloco, 7 cards, 6 vídeos, legenda) cabe no monitor ultrawide baixo
-  // do usuário e num 1920x1080, com e sem o bloco. O bloco depende do relógio: meio-dia sim, 3h não.
-  const fusoPara = (hora) => { let x = hora - new Date().getUTCHours(); if (x < -12) x += 24; if (x > 14) x -= 24; return x === 0 ? "Etc/GMT" : `Etc/GMT${x > 0 ? "-" : "+"}${Math.abs(x)}`; };
+  // Sem rolagem: a nova aba inteira cabe no monitor ultrawide baixo do usuário e num 1920x1080, no mosaico (3h)
+  // e no modo "uma coisa agora" (meio-dia, bloco do almoço em andamento).
   for (const [hora, comBloco] of [[12, true], [3, false]]) {
     await pgT.cdp("Emulation.setTimezoneOverride", { timezoneId: fusoPara(hora) });
     await pgT.cdp("Page.reload");
-    await espera(`nova aba carregada ${comBloco ? "com" : "sem"} bloco`, () => pgT.ev(`document.querySelectorAll(".backlog__card").length === 7 && document.querySelectorAll(".watch-later__video").length === 6 && document.querySelectorAll(".dashboard").length === ${comBloco ? 1 : 0}`), 15000);
+    await espera(`nova aba carregada ${comBloco ? "no modo D" : "no mosaico"}`, () => pgT.ev(comBloco ? `document.querySelectorAll(".one-thing .dashboard__quest").length === 4 && document.querySelectorAll(".summary").length === 4` : `document.querySelectorAll(".backlog__card").length === 7 && document.querySelectorAll(".watch-later__video").length === 6 && !document.querySelector(".dashboard")`), 15000);
     for (const [width, height] of [[3442, 1196], [1920, 1080]]) {
       await pgT.cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
       await sleep(400);
       const m = await pgT.ev(`({rola: document.scrollingElement.scrollHeight, tela: innerHeight})`);
       if (m.rola <= m.tela) console.log(`ok   sem rolagem ${comBloco ? "com" : "sem"} bloco em ${width}x${height} (${m.rola} <= ${m.tela})`);
       else { falhas++; console.log(`FALHA rolagem ${comBloco ? "com" : "sem"} bloco em ${width}x${height}: ${m.rola} > ${m.tela}`); }
-      if (width === 3442) await pgT.foto(`11-tela-cheia-${comBloco ? "com" : "sem"}-bloco`);
+      await pgT.foto(`11-tela-${width}-${comBloco ? "modo-d" : "mosaico"}`);
     }
     await pgT.cdp("Emulation.clearDeviceMetricsOverride");
   }
   await pgT.fechar();
   const card = (await pg.cards()).find((c) => c.t === "Estudar grafos");
   if (/ESTUDOS|Estudos/.test(card.meta) && /mexido hoje|parado/.test(card.meta) && !/\d+ abas?/.test(card.meta)) console.log(`ok   card com categoria e tempo parado (${card.meta})`); else { falhas++; console.log(`FALHA card: ${JSON.stringify(card)}`); }
-  if ((await pg.texto(".home__keys"))?.includes("comparar")) console.log("ok   legenda de teclas visível"); else { falhas++; console.log("FALHA legenda"); }
-  await pg.foto("01-nova-aba-duas-colunas");
+  await irPara(pg, "missoes");
+  if ((await pg.texto(".home__keys"))?.includes("comparar") && (await pg.texto(".home__keys"))?.includes("agendar")) console.log("ok   legenda de teclas visível"); else { falhas++; console.log("FALHA legenda"); }
 
   // Box de comparação, só teclado: nada é gravado antes de confirmar; Enter confirma e grava Elo de todos os pares
   const [A, B, C] = PARA_COMPARAR;
@@ -322,17 +373,16 @@ try {
   const notaC = nota(C), proj = fs.readFileSync(PROJ, "utf8");
   await estavel("prioridade e ranking estáveis com o ciclo", () => nota(C) === notaC && fs.readFileSync(PROJ, "utf8") === proj, 5000);
 
-  // Bloco de rotina no teclado: área acima do backlog. O relógio da aba vai para o meio-dia (fuso) para o Almoço aparecer.
-  const pgB = await novaAba();
-  const h = new Date().getUTCHours();
-  let fuso = 12 - h; if (fuso < -12) fuso += 24; if (fuso > 14) fuso -= 24;
-  await pgB.cdp("Emulation.setTimezoneOverride", { timezoneId: fuso === 0 ? "Etc/GMT" : `Etc/GMT${fuso > 0 ? "-" : "+"}${Math.abs(fuso)}` });
+  // Bloco de rotina em andamento: modo D ("uma coisa agora"). O relógio da aba vai para o meio-dia (fuso).
+  const pgB = await abrirPagina("chrome://newtab/");
+  const meioDia = fusoPara(12);
+  await pgB.cdp("Emulation.setTimezoneOverride", { timezoneId: meioDia });
   await pgB.cdp("Page.reload");
-  await espera("bloco do Almoço aparece no topo ao meio-dia", () => pgB.ev(`document.querySelectorAll(".dashboard__quest").length === 4 && document.querySelectorAll(".backlog__card").length > 0`), 15000);
+  await espera("ao meio-dia o bloco do Almoço vai ao centro, com um resumo por seção embaixo", () => pgB.ev(`document.querySelectorAll(".one-thing__center .dashboard__quest").length === 4 && document.querySelectorAll(".summary").length === 4 && !document.querySelector(".mosaic")`), 15000);
   const questSel = () => pgB.ev(`document.querySelector(".dashboard__quest--selected")?.textContent ?? null`);
   const feitas = () => pgB.ev(`document.querySelectorAll(".dashboard__quest--done").length`);
-  await pgB.tecla("ArrowUp");
-  await espera("↑ no primeiro card sobe para a última tarefa do bloco", async () => (await questSel())?.includes("Alongar") && /concluir.*iniciar bloco/.test(await pgB.texto(".home__keys")));
+  for (let i = 0; i < 3; i++) await pgB.tecla("ArrowDown");
+  await espera("↓ escolhe a tarefa do bloco", async () => (await questSel())?.includes("Alongar") && /concluir.*iniciar bloco/.test(await pgB.texto(".home__keys")));
   await pgB.tecla("c");
   await espera("C conclui a tarefa na tela inicial", async () => (await feitas()) === 1 && (await pgB.ev(`document.querySelector(".dashboard__quest--selected").classList.contains("dashboard__quest--done")`)));
   await espera("e marca o checkbox em Rotinas.md", () => fs.readFileSync(ROTINAS, "utf8").includes("- [x] Alongar por 5 minutos (motivo::"));
@@ -340,20 +390,26 @@ try {
   await espera("Espaço desmarca", async () => (await feitas()) === 0 && fs.readFileSync(ROTINAS, "utf8").includes("- [ ] Alongar"));
   await pgB.tecla("ArrowUp"); await pgB.tecla("c");
   await espera("↑ escolhe outra e C conclui", async () => (await feitas()) === 1 && (await questSel())?.includes("Duolingo"));
-  await pgB.foto("10-bloco-teclado");
+  await pgB.foto("10-modo-d-rotina");
   await pgB.ev(`document.querySelector(".dashboard__quest-toggle").click()`);
   await espera("clique também conclui", async () => (await feitas()) === 2);
   await pgB.tecla("ArrowDown"); await pgB.tecla("ArrowDown");
-  await espera("↓ na última tarefa desce para o backlog", async () => (await pgB.cards())[0]?.sel && (await questSel()) === null);
+  const expandido = () => pgB.ev(`document.querySelector(".one-thing__expanded")?.closest(".one-thing__slot")?.dataset.section ?? null`);
+  await espera("↓ na última tarefa foca o primeiro resumo, que se expande com o resto em blur, sem Enter", async () => (await expandido()) === "hoje" && (await pgB.ev(`!!document.querySelector(".home__veil")`)) && (await questSel()) === null);
+  await pgB.tecla("ArrowRight");
+  await espera("→ passa ao próximo resumo, expandido", async () => (await expandido()) === "missoes" && (await pgB.cards()).length > 0);
+  await pgB.foto("15-modo-d-missoes-expandida");
+  await pgB.tecla("Escape");
+  await espera("Esc recolhe e volta ao centro", async () => (await expandido()) === null && !(await pgB.ev(`!!document.querySelector(".home__veil")`)));
   await pgB.fechar();
-  const pgB2 = await novaAba();
-  await pgB2.cdp("Emulation.setTimezoneOverride", { timezoneId: fuso === 0 ? "Etc/GMT" : `Etc/GMT${fuso > 0 ? "-" : "+"}${Math.abs(fuso)}` });
+  const pgB2 = await abrirPagina("chrome://newtab/");
+  await pgB2.cdp("Emulation.setTimezoneOverride", { timezoneId: meioDia });
   await pgB2.cdp("Page.reload");
   await espera("o que foi concluído continua concluído no mesmo dia", () => pgB2.ev(`document.querySelectorAll(".dashboard__quest--done").length === 2`), 15000);
   await pgB2.fechar();
   fs.writeFileSync(ROTINAS, fs.readFileSync(ROTINAS, "utf8").replace("- [ ] Arrumar a cama", "- [x] Arrumar a cama ✅ 2026-11-29"));
-  const pgB3 = await novaAba();
-  await pgB3.cdp("Emulation.setTimezoneOverride", { timezoneId: fuso === 0 ? "Etc/GMT" : `Etc/GMT${fuso > 0 ? "-" : "+"}${Math.abs(fuso)}` });
+  const pgB3 = await abrirPagina("chrome://newtab/");
+  await pgB3.cdp("Emulation.setTimezoneOverride", { timezoneId: meioDia });
   await pgB3.cdp("Page.reload");
   await espera("marcar no Obsidian (com a data do Tasks) também vale", () => pgB3.ev(`document.querySelectorAll(".dashboard__quest--done").length === 3`), 15000);
   await pgB3.fechar();
@@ -369,8 +425,9 @@ try {
   if (!/\[x\]/.test(fs.readFileSync(ROTINAS, "utf8")) && !fs.readFileSync(ROTINAS, "utf8").includes("✅") && rotinaHoje.blocos[0].tarefas.every((t) => t.status === "pendente") && rotinaHoje.blocos[0].tarefas.find((t) => t.titulo === "Duolingo").ultimaVez === ontem) console.log("ok   e zera os checkboxes, com a última vez vinda do histórico");
   else { falhas++; console.log(`FALHA rotina depois da virada: ${fs.readFileSync(ROTINAS, "utf8")}`); }
 
-  // Config: desligar uma seção some com a coluna e para de buscá-la; o resto do arquivo fica como estava.
-  const todas = { secoes: [{ id: "rotina", ativa: true }, { id: "backlog", ativa: true }, { id: "youtube", ativa: true }], apps: [] };
+  // Config: validação no serviço, gravação preservando o resto do arquivo, seção desligada para de responder.
+  const sec = (id, ativa, largura) => ({ id, ativa, largura });
+  const todas = { secoes: [sec("hoje", true, 3), sec("missoes", true, 4), sec("youtube", true, 3), sec("dodia", true, 2)], apps: [], canais: [], feeds: [] };
   const semYoutube = { ...todas, secoes: todas.secoes.map((x) => (x.id === "youtube" ? { ...x, ativa: false } : x)) };
   if ((await servico("/config", { ...semYoutube, secoes: semYoutube.secoes.slice(1) })).status === 400) console.log("ok   config incompleta é recusada"); else { falhas++; console.log("FALHA config incompleta aceita"); }
   await servico("/config", semYoutube);
@@ -378,10 +435,34 @@ try {
   if (gravada.weekStart === "mon" && igual(gravada.brave, semYoutube)) console.log("ok   config gravada no flow.config.json, preservando as outras chaves"); else { falhas++; console.log(`FALHA config gravada: ${JSON.stringify(gravada)}`); }
   if ((await servico("/secao/youtube")).status === 404) console.log("ok   seção desligada não responde"); else { falhas++; console.log("FALHA seção desligada respondeu"); }
   const pgC = await novaAba();
-  await espera("sem a seção do YouTube, a nova aba mostra só o backlog", () => pgC.ev(`document.querySelectorAll(".backlog__card").length > 0 && !document.querySelector(".watch-later")`), 15000);
-  await pgC.tecla("ArrowRight");
-  await espera("e → não vai para uma coluna que não existe", async () => (await pgC.cards()).some((c) => c.sel));
+  await espera("sem a seção do YouTube, o mosaico fica sem a coluna", () => pgC.ev(`document.querySelectorAll(".backlog__card").length > 0 && !document.querySelector(".watch-later") && !document.querySelector('[data-section="youtube"]')`), 15000);
   await pgC.foto("12-config-sem-youtube");
+
+  // Config pela página, só teclado: vírgula abre; Espaço liga/desliga; Enter abre as opções (largura); um app novo.
+  const brave = () => JSON.parse(fs.readFileSync(CONFIG, "utf8")).brave;
+  await pgC.tecla(",");
+  await espera("vírgula abre a config, com a legenda", async () => /liga\/desliga.*ordem.*opções/.test((await pgC.texto(".config__keys")) ?? ""));
+  await pgC.tecla("ArrowDown"); await pgC.tecla("ArrowDown"); await pgC.tecla(" ");
+  await espera("Espaço religa o YouTube e grava", () => brave().secoes.find((x) => x.id === "youtube").ativa === true);
+  await pgC.tecla("ArrowDown", { shift: true });
+  await espera("Shift+↓ reordena as seções", () => igual(brave().secoes.map((x) => x.id), ["hoje", "missoes", "dodia", "youtube"]));
+  await pgC.tecla("ArrowUp", { shift: true });
+  await pgC.tecla("ArrowUp"); await pgC.tecla("ArrowUp"); await pgC.tecla("Enter");
+  await espera("Enter abre as opções da seção, com a largura", async () => /Largura/.test(await pgC.texto(".config__rows")) && /largura/.test(await pgC.texto(".config__keys")));
+  await pgC.tecla("ArrowRight");
+  await espera("→ alarga Hoje para 4 colunas", () => brave().secoes.find((x) => x.id === "hoje").largura === 4);
+  await pgC.tecla("Escape");
+  for (let i = 0; i < 4; i++) await pgC.tecla("ArrowDown");
+  await pgC.tecla("Enter");
+  await espera("Enter em 'Adicionar app' abre o formulário", () => pgC.ev(`document.activeElement?.closest(".config__form") !== null`));
+  await pgC.digitar("Agenda"); await pgC.tecla("Tab"); await pgC.digitar(U("agenda")); await pgC.tecla("Enter");
+  await espera("o app entra na config", () => igual(brave().apps, [{ nome: "Agenda", url: U("agenda") }]));
+  await pgC.foto("16-config");
+  await pgC.tecla("Escape");
+  await espera("Esc fecha a config", () => pgC.ev(`!document.querySelector(".config")`));
+  await espera("o app aparece no topo com a tecla 1, e a largura nova no mosaico", () => pgC.ev(`document.querySelectorAll(".top-bar__app").length === 1 && document.querySelector(".top-bar__key").textContent === "1" && document.querySelector('[data-section="hoje"]').style.gridColumn === "span 4"`));
+  await pgC.tecla("1");
+  await espera("1 abre o app", async () => (await pgC.ev("location.href")) === U("agenda"));
   await pgC.fechar();
   await servico("/config", todas);
 
@@ -395,7 +476,8 @@ try {
   await estavel("nota adiada estável, sem laço com o serviço", () => nota("Pesquisa") === adiada, 6000);
   if ((await noGrupo("Pesquisa"))?.length > 0) console.log("ok   adiar não mexe nas abas"); else { falhas++; console.log("FALHA adiar mexeu nas abas"); }
 
-  // Coluna do YouTube pelo teclado: → troca de coluna, R remove só aquele vídeo, P pula, Enter assiste
+  // Coluna do YouTube pelo teclado: → troca de seção, R remove só aquele vídeo, P pula, Enter assiste
+  await irPara(pg, "missoes");
   await pg.tecla("ArrowRight");
   await espera("→ ativa a coluna de vídeos", async () => (await pg.videos()).some((v) => v.sel) && (await pg.texto(".home__keys")).includes("remover"));
   await pg.tecla("ArrowDown");
@@ -410,6 +492,27 @@ try {
   await pg.tecla("Enter");
   await espera("Enter abre o vídeo nesta aba", async () => (await pg.ev("location.href"))?.includes("/yt/watch?v="));
   await pg.fechar();
+
+  // Canal seguido (borda própria, no topo da coluna) e newsletter no Do dia; Do dia estreito expande com blur.
+  await servico("/config", { ...todas, canais: [{ url: U("yt/feeds/videos.xml?channel_id=UCteste") }], feeds: [{ nome: "Boletim", url: U("feed.xml") }] });
+  const pgS = await novaAba();
+  await espera("o vídeo novo do canal seguido abre a coluna, marcado", () => pgS.ev(`document.querySelector(".watch-later__video")?.classList.contains("watch-later__video--followed") && /seguido/.test(document.querySelector(".watch-later__video").textContent)`), 20000);
+  await espera("e a newsletter entra no Do dia", async () => /Kummer|primo/.test(await pgS.texto(".daily")), 20000);
+  const expandidaAqui = await pgS.ev(`document.querySelector(".daily__read--expanded .daily__label").textContent`);
+  await pgS.foto("13-mosaico-completo");
+  await irPara(pgS, "dodia");
+  await espera("Do dia (largura 2) se expande sobre os vizinhos, com o resto em blur", () => pgS.ev(`!!document.querySelector(".mosaic__expanded .daily") && !!document.querySelector(".home__veil")`));
+  await pgS.foto("14-do-dia-expandido");
+  await pgS.tecla("Escape");
+  await espera("Esc recolhe", () => pgS.ev(`!document.querySelector(".mosaic__expanded") && !document.querySelector(".home__veil")`));
+  await irPara(pgS, "youtube");
+  await pgS.tecla("r");
+  await espera("R dispensa o vídeo seguido de vez", async () => !(await pgS.ev(`!!document.querySelector(".watch-later__video--followed")`)));
+  const pgS2 = await novaAba();
+  await espera("a próxima nova aba expande a próxima leitura do dia", async () => { const l = await pgS2.ev(`document.querySelector(".daily__read--expanded .daily__label")?.textContent ?? null`); return l && l !== expandidaAqui; }, 15000);
+  if (!(await pgS2.ev(`!!document.querySelector(".watch-later__video--followed")`))) console.log("ok   e o dispensado não volta"); else { falhas++; console.log("FALHA vídeo dispensado voltou"); }
+  await pgS2.fechar(); await pgS.fechar();
+  await servico("/config", todas);
   editar("Pesquisa", (t) => semCampos(t, "revisar", "adiamentos", "prioridade"));
 
   // Foco: Enter abre o grupo, timer, brain.fm toca, badge com minutos
@@ -658,6 +761,36 @@ try {
     await pgF.fechar();
   } else { falhas++; console.log("FALHA rotação não mostrou o grupo fechado"); }
 
+  // Tarefa sem data em Missões: D agenda (⏳ no Projetos, vai para Hoje, C conclui); Enter vira grupo com foco.
+  fs.appendFileSync(PROJ, "- [ ] Trocar filtro do ar ➕ 2026-10-01\n- [ ] Agendar isto ➕ 2026-10-02\n");
+  const pgM = await abaCom("Agendar isto");
+  if (pgM && (await selecionar(pgM, "Agendar isto"))) {
+    if ((await pgM.cards()).find((c) => c.t === "Agendar isto")?.meta.includes("sem grupo")) console.log("ok   tarefa sem data aparece como missão sem grupo"); else { falhas++; console.log("FALHA tarefa sem data em Missões"); }
+    await pgM.tecla("d");
+    await espera("D abre o seletor de dia (hoje + 6), com a legenda", async () => (await pgM.ev(`document.querySelectorAll(".backlog__day").length`)) === 7 && /dia.*agendar.*cancelar/.test(await pgM.texto(".home__keys")));
+    await pgM.foto("17-agendar");
+    await pgM.tecla("ArrowRight"); await pgM.tecla("ArrowLeft"); await pgM.tecla("Enter");
+    await espera("Enter grava ⏳ hoje na tarefa, com 🆔", () => new RegExp(`- \\[ \\] Agendar isto ➕ 2026-10-02 🆔 \\w{6} ⏳ ${HOJE}`).test(fs.readFileSync(PROJ, "utf8")));
+    await espera("e a missão sai da lista e entra em Hoje", async () => !(await pgM.cards()).some((c) => c.t === "Agendar isto") && (await pgM.texto(".today"))?.includes("Agendar isto"));
+    await irPara(pgM, "hoje");
+    for (let i = 0; i < 5 && !(await pgM.ev(`document.querySelector(".today__row--selected")?.textContent.includes("Agendar isto")`)); i++) await pgM.tecla("ArrowDown");
+    await pgM.tecla("c");
+    await espera("C em Hoje conclui no Projetos", () => new RegExp(`- \\[x\\] Agendar isto .*✅ ${HOJE}`).test(fs.readFileSync(PROJ, "utf8")));
+    await pgM.fechar();
+  } else { falhas++; console.log("FALHA tarefa a agendar não apareceu"); }
+  const pgG = await abaCom("Trocar filtro do ar");
+  if (pgG && (await selecionar(pgG, "Trocar filtro do ar"))) {
+    await pgG.tecla("Enter");
+    await espera("Enter na tarefa sem grupo cria o grupo, com a página da missão como aba", async () => (await noGrupo("Trocar filtro do ar"))?.some((u) => u.includes("/quests/index.html?missao=")), 40000);
+    await espera("a linha do Projetos vira a do grupo", () => fs.readFileSync(PROJ, "utf8").includes("- [ ] 🟢 [[Prática/Tarefas/Brave/Trocar filtro do ar|Trocar filtro do ar]]") || fs.readFileSync(PROJ, "utf8").includes("- [ ] [[Prática/Tarefas/Brave/Trocar filtro do ar|Trocar filtro do ar]]"));
+    if ((fs.readFileSync(PROJ, "utf8").match(/Trocar filtro do ar/g) ?? []).length === 2) console.log("ok   sem tarefa duplicada"); else { falhas++; console.log(`FALHA Projetos: ${fs.readFileSync(PROJ, "utf8")}`); }
+    await espera("e o foco começa nela", async () => (await focoAtual())?.titulo === "Trocar filtro do ar", 20000);
+    await espera("a nova aba mostra a missão em foco no centro (modo D)", () => pgG.ev(`document.querySelector(".one-thing__center .quest-screen__title")?.textContent === "Trocar filtro do ar"`), 15000);
+    await pgG.foto("03-modo-d-foco");
+    await servico("/acao/foco", { acao: "encerrar" });
+    await pgG.fechar();
+  } else { falhas++; console.log("FALHA tarefa sem grupo não apareceu"); }
+
   // Sem a flag: nada se perde. E a extensão volta "desatualizada" (como no Brave real que não recarregou
   // a extensão depois de um deploy): a nova aba tem de dizer isso na hora, não esperar uma leitura que nunca vem.
   await fechar();
@@ -696,7 +829,8 @@ try {
   try { await fechar(); } catch {}
 } finally {
   srv?.kill(); web.close();
-  const log = fs.readFileSync(`${BASE}/srv.log`, "utf8").split("\n").filter((l) => /falhou|Error|ilegível|link/.test(l));
+  const log = fs.readFileSync(`${BASE}/srv.log`, "utf8").split("\n").filter((l) => /falhou|Error|ilegível|link|não consegui|pendente/.test(l));
+  fs.copyFileSync(`${BASE}/srv.log`, path.join(FOTOS, "servico.log"));
   if (log.length) console.log("LOG:", log.slice(0, 20).join("\n"));
   fs.rmSync(BASE, { recursive: true, force: true });
   console.log(falhas ? `\n${falhas} falha(s)` : "\ntudo ok");

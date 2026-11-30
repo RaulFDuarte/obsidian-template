@@ -2,7 +2,7 @@
   "name": "quests-app",
   "private": true,
   "type": "module",
-  "description": "Nova aba do Brave do vault flow: rotina, backlog e YouTube. Ver README.md.",
+  "description": "Nova aba do Brave do vault flow: hoje, missões, YouTube e leituras do dia. Ver README.md.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

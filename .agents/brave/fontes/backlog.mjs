@@ -1,7 +1,5 @@
-// Fontes `backlog` (grupos de abas parados) e `foco` (o grupo em que se está trabalhando) da nova aba.
-// Só dados e validação: qual card mostrar, quanto adiar e como a prioridade muda são regras do Quests
-// (quests/src/backlog.ts), para valer igual em qualquer tela. O que mexe no Brave (abrir grupo, foco,
-// brain.fm) fica no serviço e chega aqui em `ctx`.
+// Grupos de abas parados (lidos das notas, usados pela fonte `missoes`) e a fonte `foco` (o grupo em que
+// se está trabalhando). O que mexe no Brave (abrir grupo, foco, brain.fm) fica no serviço e chega em `ctx`.
 import { campo, notasDoGrupo } from "../notas.mjs";
 import { acao } from "./base.mjs";
 
@@ -48,42 +46,7 @@ export function itensBacklog(notas, tocado, mtime) {
   }));
 }
 
-// Tudo o que chega aqui vira texto no frontmatter: nada pode injetar outra linha.
-const texto = (v, max) => typeof v === "string" && v.trim() && v.length <= max;
-const id = (v) => typeof v === "string" && /^[\w-]{1,40}$/.test(v);
-const comId = (c) => (id(c.id) ? { id: c.id } : null);
-
-/**
- * ctx: `notas()`, `tocados()`, `mtime(nota)` e as ações do serviço (`abrir`, `adiar`, `nota`, `priorizar`).
- * Datas, passos e notas de prioridade vêm do Quests; aqui só se confere o formato.
- */
-export function criarBacklog(ctx) {
-  return {
-    id: "backlog",
-    dados: () => ({ itens: itensBacklog(ctx.notas(), ctx.tocados(), ctx.mtime) }),
-    acoes: {
-      abrir: acao(comId, ({ id }) => ctx.abrir(id)),
-      adiar: acao(
-        (c) => (id(c.id) && DATA.test(c.revisar ?? "") && Number.isInteger(c.adiamentos) && c.adiamentos > 0
-          ? { id: c.id, revisar: c.revisar, adiamentos: c.adiamentos } : null),
-        (p) => ctx.adiar(p),
-      ),
-      nota: acao(
-        (c) => (id(c.id) && texto(c.texto, 500) ? { id: c.id, texto: c.texto.replace(/\s+/g, " ").trim() } : null),
-        (p) => ctx.nota(p),
-      ),
-      priorizar: acao(
-        (c) => {
-          const pares = Object.entries(c.prioridades ?? {});
-          const ok = pares.length > 0 && pares.length <= 50
-            && pares.every(([k, v]) => id(k) && Number.isInteger(v) && v >= 0 && v <= 5000);
-          return ok ? { prioridades: Object.fromEntries(pares) } : null;
-        },
-        (p) => ctx.priorizar(p),
-      ),
-    },
-  };
-}
+const comId = (c) => (typeof c.id === "string" && /^[\w-]{1,40}$/.test(c.id) ? { id: c.id } : null);
 
 /**
  * O foco não é uma seção que se desliga: o badge, o popup e toda nova aba dependem dele.

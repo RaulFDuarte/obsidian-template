@@ -19,6 +19,8 @@ export interface Video {
   /** Where "watch" goes — given by the service, not built here, so a test
    * double of YouTube can stand in for the real one. */
   url: string;
+  /** From a followed channel (its newest video), not from Watch Later. */
+  followed?: boolean;
 }
 
 /** FNV-1a: tiny, deterministic, good enough to shuffle a list by a seed. */

@@ -3,6 +3,34 @@
 import fs from "node:fs";
 import { gravar } from "../notas.mjs";
 import { acao, comCache } from "./base.mjs";
+import { buscarTexto, lerFeed } from "./rss.mjs";
+
+const SEMANA = 7 * 24 * 60 * 60 * 1000;
+const CANAL = /\/channel\/(UC[\w-]{22})/;
+
+/** Endereço do feed (RSS público) de um canal: já é um feed, tem o id do canal, ou é um @nome a resolver. */
+export async function feedDoCanal(url) {
+  if (/\/feeds\/videos\.xml/.test(url)) return url;
+  let id = url.match(CANAL)?.[1];
+  if (!id) id = (await buscarTexto(url, { headers: { "accept-language": "en" } })).match(/<link rel="canonical" href="[^"]*\/channel\/(UC[\w-]{22})"/)?.[1];
+  if (!id) throw new Error(`canal não encontrado em ${url}`);
+  return `https://www.youtube.com/feeds/videos.xml?channel_id=${id}`;
+}
+
+/** O vídeo mais recente de cada canal seguido, se saiu na última semana. Canal que falha fica de fora. */
+export async function buscarSeguidos(canais, resolvidos, agora = Date.now()) {
+  const videos = [], erros = [];
+  for (const { url } of canais) {
+    try {
+      resolvidos[url] ??= await feedDoCanal(url);
+      const [v] = lerFeed(await buscarTexto(resolvidos[url]));
+      if (!v?.videoId || agora - Date.parse(v.data) > SEMANA) continue;
+      videos.push({ id: v.videoId, titulo: v.titulo, canal: v.canal, duracao: "", thumb: v.thumb?.replace(/\/hqdefault\.jpg$/, "/mqdefault.jpg") ?? `https://i.ytimg.com/vi/${v.videoId}/mqdefault.jpg`, url: v.url, data: v.data });
+    } catch (e) { erros.push(e.message); }
+  }
+  if (!videos.length && erros.length) throw new Error(erros[0]);
+  return videos.sort((a, b) => Date.parse(b.data) - Date.parse(a.data));
+}
 
 const DIA = 24 * 60 * 60 * 1000;
 const CABECALHO_REGISTRO = "# YouTube - Assistir mais tarde\n\nRemovidos da playlist pelo Quests (nova aba do Brave). Só registro: editar aqui não muda nada no YouTube.\n\n";
@@ -17,7 +45,8 @@ export function motivoYoutube(motivo) {
 /**
  * ctx: `pedirExtensao(msg, ms)`, `conectado()`, `desatualizada()` (mensagem quando o service worker
  * conectado é de uma versão antiga, que ignora os pedidos sem erro nenhum), `cache` (arquivo),
- * `registro` (nota dos removidos) e `agoraLocal()` ("AAAA-MM-DD HH:mm").
+ * `registro` (nota dos removidos), `agoraLocal()` ("AAAA-MM-DD HH:mm"), `canais()` (da config) e
+ * `cacheSeguidos` (arquivo dos vídeos dos canais seguidos e dos já dispensados).
  */
 export function criarYoutube(ctx) {
   const lista = comCache({
@@ -34,6 +63,26 @@ export function criarYoutube(ctx) {
       return { videos: r.videos };
     },
   });
+
+  const canais = () => ctx.canais?.() ?? [];
+  // Canais seguidos: o RSS de cada um, no máximo a cada 3 horas. Dispensar tira o vídeo de vez.
+  const resolvidos = {};
+  let canaisVistos = JSON.stringify(canais());
+  const seguidos = comCache({
+    validade: 3 * 60 * 60 * 1000,
+    arquivo: ctx.cacheSeguidos,
+    vazio: { videos: [], dispensados: [] },
+    buscar: async () => ({ videos: await buscarSeguidos(canais(), resolvidos), dispensados: seguidos.atual().dispensados ?? [] }),
+  });
+  async function lerSeguidos() {
+    if (!canais().length) return [];
+    const atuais = JSON.stringify(canais());
+    if (atuais !== canaisVistos) { canaisVistos = atuais; await seguidos.atualizar(); }
+    let r = seguidos.ler();
+    if (r.atualizando && !r.valor.videos.length) { await seguidos.atualizar(); r = seguidos.ler(); }
+    const fora = new Set(r.valor.dispensados ?? []);
+    return r.valor.videos.filter((v) => !fora.has(v.id));
+  }
 
   async function remover({ videoId }) {
     const video = lista.atual().videos.find((v) => v.id === videoId);
@@ -58,15 +107,20 @@ export function criarYoutube(ctx) {
 
   return {
     id: "youtube",
-    dados() {
+    async dados() {
+      const extra = { seguidos: await lerSeguidos() };
       const velha = ctx.desatualizada();
-      if (velha) return { videos: lista.atual().videos, atualizando: false, erro: velha };
+      if (velha) return { videos: lista.atual().videos, atualizando: false, erro: velha, ...extra };
       const { valor, atualizando, erro } = lista.ler();
-      return { videos: valor.videos, atualizando, erro };
+      return { videos: valor.videos, atualizando, erro, ...extra };
     },
     acoes: {
       remover: acao((c) => (typeof c.videoId === "string" && /^[\w-]{6,20}$/.test(c.videoId) ? { videoId: c.videoId } : null), remover),
       atualizar: acao(() => ({}), atualizar),
+      dispensar: acao((c) => (typeof c.videoId === "string" && /^[\w-]{6,20}$/.test(c.videoId) ? { videoId: c.videoId } : null), ({ videoId }) => {
+        seguidos.mudar((v) => ({ ...v, dispensados: [...new Set([...(v.dispensados ?? []), videoId])].slice(-200) }));
+        return { ok: true };
+      }),
     },
   };
 }

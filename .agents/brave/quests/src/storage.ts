@@ -46,3 +46,17 @@ export function saveRankedToday(today: string, ids: ReadonlySet<string>): void {
     // ignore: they just may show up again today
   }
 }
+
+const DAILY_TURN_KEY = 'quests-app:daily-turn:v1';
+
+/** Which of the day's reads opens expanded on this new tab: each new tab
+ * takes the next one, in a fixed order. Without storage, always the first. */
+export function takeDailyTurn(): number {
+  try {
+    const turn = Number(localStorage.getItem(DAILY_TURN_KEY)) || 0;
+    localStorage.setItem(DAILY_TURN_KEY, String(turn + 1));
+    return turn;
+  } catch {
+    return 0;
+  }
+}

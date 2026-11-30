@@ -18,7 +18,12 @@ import type { Quest } from './types.ts';
 
 export interface BacklogItem {
   id: string;
+  /** A Brave tab group (note in Prática/Tarefas/Brave) or an undated task of
+   * Projetos, which becomes a group when opened. Missing = group. */
+  kind?: 'group' | 'task';
   title: string;
+  /** The open task right above it in Projetos, for tasks inside an epic. */
+  epic?: string;
   /** Optional grouping shown on the card (note frontmatter `categoria:`). */
   category?: string;
   /** Optional *why* (note frontmatter `motivo:`), surfaced through

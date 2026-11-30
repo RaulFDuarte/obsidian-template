@@ -1,0 +1,110 @@
+.top-bar {
+  position: relative;
+  z-index: 6;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 2rem;
+  padding: 1.75rem 2.5rem 0;
+}
+
+.top-bar__clock {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.top-bar__time {
+  font-size: 3.4rem;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.top-bar__date {
+  padding-left: 0.15rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+}
+
+.top-bar__apps {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.6rem 0.4rem;
+  max-width: 70%;
+}
+
+.top-bar__app {
+  width: 4.1rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--ink);
+  text-decoration: none;
+  border-radius: 0.6rem;
+}
+
+.top-bar__app:focus-visible {
+  outline: 2px solid var(--selection);
+  outline-offset: 2px;
+}
+
+.top-bar__tile {
+  position: relative;
+  width: 2.6rem;
+  height: 2.6rem;
+  display: grid;
+  place-items: center;
+  border-radius: 0.75rem;
+  background: rgb(255 255 255 / 14%);
+  transition: background-color 150ms ease;
+}
+
+.top-bar__app:hover .top-bar__tile {
+  background: rgb(255 255 255 / 24%);
+}
+
+.top-bar__icon {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 0.3rem;
+}
+
+.top-bar__icon--letter {
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 0.95rem;
+  background: var(--accent-side);
+  color: var(--bg);
+}
+
+.top-bar__key {
+  position: absolute;
+  right: -0.3rem;
+  bottom: -0.3rem;
+  min-width: 1rem;
+  padding: 0 0.2rem;
+  border-radius: 0.25rem;
+  background: var(--surface-solid);
+  border: 1px solid rgb(255 255 255 / 25%);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  line-height: 0.95rem;
+  text-align: center;
+  color: var(--ink);
+}
+
+.top-bar__name {
+  max-width: 100%;
+  font-size: 0.7rem;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

@@ -15,14 +15,20 @@
   color-scheme: dark;
 
   --bg: #12141f;
-  --surface: #1c1f2e;
-  --surface-hover: #262a3d;
+  /* Cards sit on the gradient: translucent, so the page keeps its colour. */
+  --surface: rgb(22 20 48 / 62%);
+  --surface-hover: rgb(44 40 80 / 78%);
+  --surface-solid: #1c1a36;
+  /* An expanded section, over the blurred rest. */
+  --surface-raised: rgb(24 21 52 / 94%);
   --ink: #edebfa;
   --ink-muted: #8b8fa8;
   --accent-main: #e8b84b;
   --accent-main-strong: #f0c56a;
   --accent-side: #4fb6a8;
   --accent-down: #c4706a;
+  /* Followed channels and the expanded read of the day: apart from Watch Later and the routine. */
+  --accent-follow: #d77be0;
   /* Keyboard selection on the home screen: brighter than any accent, so it never
      reads as a category or state colour. */
   --selection: #edebfa;
@@ -42,14 +48,27 @@ body,
   margin: 0;
 }
 
+/* Top bar, then the page filling the rest: nothing below the fold. */
+#root {
+  display: flex;
+  flex-direction: column;
+}
+
 .popup,
 .popup body,
 .popup #root {
   height: auto;
 }
 
+/* The Brave new tab's own gradient: deep blue on the top left to wine and a
+   little rust on the bottom right. Fixed, so long pages don't stretch it. */
 body {
-  background: var(--bg);
+  background:
+    radial-gradient(70% 60% at 100% 100%, rgb(110 42 22 / 55%), transparent 70%),
+    radial-gradient(90% 80% at 75% 95%, rgb(92 24 66 / 65%), transparent 75%),
+    linear-gradient(140deg, #0d0844 0%, #140a46 38%, #2c0f45 70%, #48172f 100%);
+  background-color: var(--bg);
+  background-attachment: fixed;
   color: var(--ink);
   font-family: var(--font-display);
   -webkit-font-smoothing: antialiased;
@@ -65,13 +84,28 @@ body {
   color: var(--ink-muted);
 }
 
+/* Section heading, the same on every column and summary. */
+.section-label {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.25em;
+  color: var(--ink-muted);
+  transition: color 150ms ease;
+}
+
+.mosaic__cell--active .section-label,
+.one-thing__expanded .section-label,
+.summary--active .section-label {
+  color: var(--accent-side);
+}
+
 /* Keyboard legend chips, shared by every screen (all of them are keyboard-first). */
 .keys kbd {
   display: inline-block;
   min-width: 1.4rem;
   margin-right: 0.2rem;
   padding: 0.1rem 0.35rem;
-  border: 1px solid var(--surface-hover);
+  border: 1px solid rgb(255 255 255 / 18%);
   border-bottom-width: 2px;
   border-radius: 0.3rem;
   font-family: var(--font-mono);

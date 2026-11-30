@@ -1,47 +1,212 @@
-/* One scrolling page: active block (if any) on top, then backlog | watch later. */
 .home {
-  min-height: 100%;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* --- E: mosaic of 12 columns ------------------------------------------------ */
+
+.mosaic {
+  width: 100%;
+  max-width: 100rem;
+  margin: 0 auto;
+  padding: 2rem 2.5rem 0;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 2.5rem 1.5rem;
+  align-items: start;
+}
+
+.mosaic__cell {
+  position: relative;
+  min-width: 0;
+}
+
+/* The narrow section stays in place (invisible) so nothing around it moves. */
+.mosaic__placeholder {
+  visibility: hidden;
+}
+
+.mosaic__expanded {
+  position: absolute;
+  z-index: 10;
+  top: -0.75rem;
+  width: max(calc(100% + 1.5rem), 26rem);
+  padding: 0.75rem;
+  border-radius: 1rem;
+  background: var(--surface-raised);
+  box-shadow: 0 1.5rem 4rem rgb(0 0 0 / 45%);
+  animation: expand-in 160ms ease-out;
+}
+
+.mosaic__expanded--left {
+  left: -0.75rem;
+}
+
+.mosaic__expanded--right {
+  right: -0.75rem;
+}
+
+@keyframes expand-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+/* --- D: one thing now -------------------------------------------------------- */
+
+.one-thing {
+  flex: 1;
+  width: 100%;
+  max-width: 84rem;
+  margin: 0 auto;
+  padding: 0 2.5rem;
+  display: flex;
+  flex-direction: column;
+}
+
+.one-thing__center {
+  flex: 1;
+  min-height: 22rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.one-thing__summaries {
+  display: grid;
+  gap: 1rem;
+  padding-bottom: 0.5rem;
+}
+
+.one-thing__slot {
+  position: relative;
+  min-width: 0;
+}
+
+.summary {
+  width: 100%;
+  min-height: 4.6rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid transparent;
+  border-radius: 0.75rem;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.summary .section-label {
+  margin-bottom: 0.1rem;
+}
+
+.summary--active {
+  outline: 2px solid var(--selection);
+  outline-offset: 2px;
+}
+
+.summary__kicker {
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--accent-side);
+}
+
+.summary__title {
+  max-width: 100%;
+  font-size: 0.9rem;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.summary__time {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+}
+
+.summary__meta {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--ink-muted);
+}
+
+/* The focused summary grows upward into its whole column, over the center. */
+.one-thing__expanded {
+  position: absolute;
+  z-index: 10;
+  bottom: -0.75rem;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max(calc(100% + 1.5rem), 26rem);
+  max-height: calc(100vh - 9.5rem);
+  overflow-y: auto;
+  padding: 0.9rem 0.75rem;
+  border-radius: 1rem;
+  background: var(--surface-raised);
+  border: 1px solid color-mix(in srgb, var(--accent-main) 55%, transparent);
+  box-shadow: 0 1.5rem 4rem rgb(0 0 0 / 45%);
+  animation: rise-in 160ms ease-out;
+}
+
+/* Edge slots grow inward, not off the page. */
+.one-thing__slot:first-child .one-thing__expanded {
+  left: -0.75rem;
+  transform: none;
+}
+
+.one-thing__slot:last-child:not(:first-child) .one-thing__expanded {
+  left: auto;
+  right: -0.75rem;
+  transform: none;
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    translate: 0 1rem;
+  }
+}
+
+/* --- shared ------------------------------------------------------------------ */
+
+/* Everything but the expanded section goes out of focus. */
+.home__veil {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  background: rgb(8 6 28 / 35%);
+  backdrop-filter: blur(6px);
+  animation: veil-in 160ms ease-out;
+}
+
+@keyframes veil-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.home__footer {
+  margin-top: auto;
+  padding: 2rem 2rem 1.5rem;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 0 2rem 2rem;
-}
-
-/* Dashboard is built to fill a screen on its own; here it shares one. */
-.home__block {
-  width: 100%;
-}
-
-.home__columns {
-  width: 100%;
-  max-width: 64rem;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 3rem;
-  align-items: start;
-  padding-top: 3rem;
-  /* Both columns end at the same line: 7 backlog cards take exactly the
-     height of 6 videos. A video row is fixed by its thumbnail (7.5rem wide,
-     16:9, plus padding and border); the card row is derived from it. */
-  --row-gap: 0.6rem;
-  --video-row: calc(7.5rem * 9 / 16 + 1.2rem + 2px);
-  --card-row: calc((6 * var(--video-row) - var(--row-gap)) / 7);
-}
-
-/* A section turned off in the config leaves one column: centered, at a column's width. */
-.home__columns:has(> :only-child) {
-  grid-template-columns: minmax(0, 1fr);
-  max-width: 32rem;
-}
-
-/* Columns alone on the page start at a fixed offset, not vertically centered:
-   centering made everything jump up whenever the comparison box grew the column. */
-.home__columns:first-child {
-  margin-top: 10vh;
+  gap: 0.75rem;
 }
 
 .home__keys {
-  margin: 2rem 0 auto;
+  margin: 0;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
@@ -49,12 +214,11 @@
   font-family: var(--font-mono);
   font-size: 0.7rem;
   color: var(--ink-muted);
-  padding-bottom: 8vh;
 }
 
 .home__notice {
-  margin: 0 0 2rem;
-  max-width: 40ch;
+  margin: 0;
+  max-width: 60ch;
   text-align: center;
   font-family: var(--font-mono);
   font-size: 0.7rem;
@@ -62,10 +226,14 @@
   color: var(--ink-muted);
 }
 
-@media (max-width: 52rem) {
-  .home__columns {
-    grid-template-columns: minmax(0, 1fr);
-    max-width: 32rem;
+@media (max-width: 60rem) {
+  .mosaic > .mosaic__cell {
+    grid-column: 1 / -1 !important;
   }
 }
 
+/* Inside an expanded section the page's translucent surface would vanish against the raised panel. */
+.mosaic__expanded,
+.one-thing__expanded {
+  --surface: rgb(255 255 255 / 5%);
+}
