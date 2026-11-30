@@ -134,7 +134,7 @@ module.exports = class FlowInbox extends Plugin {
 			&& (d === null || d >= DIAS_REVISAO);
 	}
 
-	// Atalho atual do comando (o que o usuário definiu ou o padrão), para a legenda do botão.
+	// Atalho atual do comando (o que o usuário definiu ou o padrão), para a legenda abaixo do botão.
 	atalho(id) {
 		const hm = this.app.hotkeyManager;
 		const full = `${this.manifest.id}:${id}`;
@@ -201,10 +201,14 @@ module.exports = class FlowInbox extends Plugin {
 			barra.empty();
 			const linha = barra.createDiv({ cls: 'flow-botoes' });
 			for (const b of lista) {
-				const el = linha.createEl('button', { cls: `flow-botao${b.principal ? ' mod-cta' : ''}` });
+				const celula = linha.createDiv({ cls: 'flow-botao-celula' });
+				const el = celula.createEl('button', { cls: `flow-botao${b.principal ? ' mod-cta' : ''}` });
 				el.createSpan({ text: b.texto });
 				const tecla = this.atalho(b.id);
-				if (tecla) { el.createEl('kbd', { cls: 'flow-tecla', text: tecla }); el.setAttr('aria-keyshortcuts', tecla); }
+				if (tecla) {
+					el.setAttr('aria-keyshortcuts', tecla);
+					celula.createDiv({ cls: 'flow-tecla-legenda' }).createEl('kbd', { cls: 'flow-tecla', text: tecla });
+				}
 				el.disabled = b.desabilitado;
 				el.onclick = b.acao;
 			}

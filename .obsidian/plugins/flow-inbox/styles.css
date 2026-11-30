@@ -7,17 +7,26 @@
 
 .flow-barra .flow-botoes {
   display: flex;
+  align-items: stretch;
   gap: 0.5rem;
   max-width: var(--file-line-width, 820px);
   margin: 0 auto;
 }
 
-.flow-barra button.flow-botao {
+.flow-barra .flow-botao-celula {
   display: flex;
   flex: 1 1 0;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.flow-barra button.flow-botao {
+  display: flex;
+  flex: 0 0 auto;
+  width: 100%;
   align-items: center;
   justify-content: center;
-  gap: 0.6rem;
   min-width: 0;
   height: auto;
   min-height: 2.5rem;
@@ -36,15 +45,26 @@
 .flow-barra button.flow-botao:active:not(:disabled) { transform: translateY(1px); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); }
 .flow-barra button.flow-botao:disabled { opacity: 0.6; cursor: progress; }
 
-/* Legenda do atalho dentro do botão */
+/* Legenda do atalho abaixo do botão, no estilo da legenda do calendário */
+.flow-barra .flow-tecla-legenda {
+  display: flex;
+  justify-content: center;
+  margin-top: 0.35rem;
+  font-size: 0.72rem;
+  line-height: 1.2;
+  color: var(--text-faint);
+  transition: color 120ms;
+}
+.flow-barra .flow-botao-celula:hover .flow-tecla-legenda { color: var(--text-muted); }
 .flow-barra .flow-tecla {
-  padding: 0.05rem 0.4rem;
-  font-family: var(--font-monospace);
-  font-size: 0.75rem;
-  font-weight: 500;
+  font-family: var(--font-interface);
+  font-size: 0.68rem;
+  padding: 0 4px;
+  border: 1px solid var(--background-modifier-border);
+  border-bottom-width: 2px;
   border-radius: 4px;
-  border: 1px solid currentColor;
-  opacity: 0.65;
+  background: var(--background-secondary);
+  color: var(--text-muted);
   white-space: nowrap;
 }
 
