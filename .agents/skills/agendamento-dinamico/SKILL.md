@@ -1,6 +1,6 @@
 ---
 name: agendamento-dinamico
-description: Schedule, reschedule or postpone tasks in Projetos while keeping each workday within capacity (cascade rule, unbreakable deadlines). Use whenever the user creates a task with a date, asks to schedule/postpone/adiar/reagendar a task, sets a prazo or "data limite", or asks to rebalance the week.
+description: Schedule, reschedule or postpone tasks in Projetos while keeping each workday within capacity (cascade rule, unbreakable deadlines). Use whenever the user creates a task with a date, asks to schedule/postpone/adiar/reagendar a task, sets a prazo or "data limite", or asks to rebalance the week. Also runs headless from the Painel buttons (argument `atrasadas` or `rebalancear`).
 ---
 
 # Agendamento Dinâmico
@@ -54,3 +54,10 @@ Surgical `str_replace` on the task line only. Keep the token order from the stee
 - Effort and priority.
 - Cascades: `tarefa: data antiga → data nova`.
 - Deadline warnings, if any.
+
+## Headless (botões do Painel)
+
+The `flow-inbox` plugin shows buttons at the top of the Painel only when there is something to fix, and runs this skill headless with one argument. There is no chat: never ask, and pressing the button counts as approval for the cascade (the "show it first" rule in step 5 does not apply). Never move a `⏳` past its `📅`: when that is the only way out, leave the task and put the warning in the report. Your final answer is the step 7 feedback; first line = summary of at most 120 characters (shown as a notification).
+
+- `atrasadas`: run the overdue mode (section 0).
+- `rebalancear`: for the next 5 workdays (from today), run the load analysis (step 4) and, where a day is over capacity, the cascade (step 5). The button appears when a day has more than 3 open tasks; if your effort estimate says the day still fits, move nothing and say so.

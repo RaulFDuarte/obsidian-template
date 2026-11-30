@@ -1,5 +1,10 @@
 // Fina de propósito: envia o estado do navegador e executa comandos. As decisões ficam no serviço.
+import { contexto, extrairInicial, extrairVideos } from "./youtube.js";
+
 const SERVICO = "ws://127.0.0.1:47291";
+const BRAINFM = "https://my.brain.fm/";
+const YOUTUBE = "https://www.youtube.com/";
+const COR_FOCO = "#4fb6a8"; // --accent-side do Quests: o backlog são side quests
 const ESPERA_INICIO_MS = 15000; // a restauração de sessão não pode parecer "abas fechadas"
 
 let ws = null;
@@ -23,7 +28,13 @@ function conectar() {
   ws.onmessage = async (e) => {
     const m = JSON.parse(e.data);
     if (m.tipo === "pedirEstado") return agendar(0);
-    if (m.tipo === "focar") return focar(m);
+    if (m.tipo === "focar") return responder(m, focar(m));
+    if (m.tipo === "focarGrupo") return responder(m, focarGrupo(m));
+    if (m.tipo === "brainfm") return responder(m, tocarBrainfm());
+    if (m.tipo === "brainfmPausar") return responder(m, pausarBrainfm());
+    if (m.tipo === "foco") return mostrarFoco(m.foco);
+    if (m.tipo === "youtubeLer") return responder(m, lerYoutube());
+    if (m.tipo === "youtubeRemover") return responder(m, removerDoYoutube(m.videoId));
     if (m.tipo !== "aplicar") return;
     aplicando++;
     let r;
@@ -32,6 +43,13 @@ function conectar() {
     enviar({ tipo: "aplicado", id: m.id, ...r });
     agendar(500);
   };
+}
+
+// Pedidos do serviço com id esperam {ok, motivo}; o clique em link (sem id) não espera nada.
+async function responder(m, trabalho) {
+  let r;
+  try { r = await trabalho; } catch (x) { r = { ok: false, motivo: String(x?.message ?? x) }; }
+  if (m.id != null) enviar({ tipo: "resposta", id: m.id, ...r });
 }
 
 function enviar(m) {
@@ -54,6 +72,9 @@ async function enviarEstado() {
   if (!tabs.length) return; // navegador encerrando: não confundir com "fechou tudo"
   enviar({
     tipo: "estado",
+    // A nova aba é lida do disco, mas o service worker só muda ao recarregar a extensão: o serviço
+    // compara esta versão com a do manifest para avisar em vez de esperar por um pedido que não existe.
+    versao: chrome.runtime.getManifest().version,
     tabs: tabs.map((t) => ({
       id: t.id, url: t.pendingUrl || t.url || "", titulo: t.title || "", grupo: t.groupId,
       janela: t.windowId, indice: t.index, fixada: t.pinned,
@@ -123,13 +144,14 @@ async function irPara(alvo, nova) {
   if (alvo.groupId !== SEM_GRUPO) await chrome.tabGroups.update(alvo.groupId, { collapsed: false });
   await chrome.tabs.update(alvo.id, { active: true });
   await chrome.windows.update(alvo.windowId, { focused: true });
-  await chrome.tabs.remove(nova);
+  if (nova != null) await chrome.tabs.remove(nova);
 }
 
 // Link aberto de fora (ex.: Obsidian): vai até a aba em vez de duplicar. Sem aba aberta, o serviço
 // procura a URL nos grupos fechados.
 chrome.tabs.onCreated.addListener(async (nova) => {
-  if (aplicando || !nova.active || !nova.pendingUrl || !(await pronto())) return;
+  // Nova aba (Ctrl+T) não é link: sem isso, ela pularia para outra nova aba já aberta e fecharia a si mesma.
+  if (aplicando || !nova.active || !nova.pendingUrl || /^(chrome|brave|chrome-extension|about):/.test(nova.pendingUrl) || !(await pronto())) return;
   // Abrir um grupo salvo também cria abas ativas, que só entram no grupo logo depois.
   await dormir(500);
   const atual = await chrome.tabs.get(nova.id).catch(() => null);
@@ -145,12 +167,170 @@ chrome.tabs.onCreated.addListener(async (nova) => {
 async function focar({ url, tabId }) {
   for (let i = 0; i < 40; i++) {
     const alvo = (await chrome.tabs.query({})).find((t) => t.id !== tabId && t.groupId !== SEM_GRUPO && (t.url === url || t.pendingUrl === url));
-    if (alvo) return irPara(alvo, tabId);
+    if (alvo) { await irPara(alvo, tabId); return { ok: true }; }
     await dormir(250);
   }
+  return { ok: false, motivo: "a aba do grupo não apareceu" };
+}
+
+// Quests > "Abrir agora" com o grupo aberto: vai até a primeira aba dele.
+async function focarGrupo({ groupId }) {
+  const [primeira] = (await chrome.tabs.query({ groupId }).catch(() => [])).sort((a, b) => a.index - b.index);
+  if (!primeira) return { ok: false, motivo: "o grupo não está aberto" };
+  await irPara(primeira, null);
+  return { ok: true };
+}
+
+// Quests > "Abrir agora": dá play no brain.fm. A aba fica fixada (fora da sincronização) e é reaproveitada.
+async function tocarBrainfm() {
+  let [aba] = await chrome.tabs.query({ url: `${BRAINFM}*` });
+  if (!aba) aba = await chrome.tabs.create({ url: BRAINFM, pinned: true, active: false });
+  // A página é um app que monta o player depois de carregar: tenta por alguns segundos.
+  for (let i = 0; i < 30; i++) {
+    const atual = await chrome.tabs.get(aba.id).catch(() => null);
+    if (!atual) return { ok: false, motivo: "a aba fechou" };
+    if (atual.status === "complete") {
+      const [r] = await chrome.scripting.executeScript({ target: { tabId: aba.id }, func: clicarPlay }).catch(() => []);
+      if (r?.result === "tocando" || r?.result === "clicado") return { ok: true };
+    }
+    await dormir(1000);
+  }
+  return { ok: false, motivo: "não achei o botão de play" };
+}
+
+// Encerrar foco: pausa, mas só se estiver tocando (clicar no play daria o efeito contrário). Sem aba, nada toca.
+async function pausarBrainfm() {
+  const [aba] = await chrome.tabs.query({ url: `${BRAINFM}*` });
+  if (!aba) return { ok: true };
+  const [r] = await chrome.scripting.executeScript({ target: { tabId: aba.id }, func: clicarPausa }).catch(() => []);
+  if (r?.result === "pausado" || r?.result === "parado") return { ok: true };
+  return { ok: false, motivo: "não achei o botão de pausa" };
+}
+
+// As duas rodam dentro da página do brain.fm (executeScript serializa a função: nada de fora entra nela).
+// Botão de pausa visível = está tocando; de play visível = está parado.
+function clicarPlay() {
+  const rotulo = (b) => [b.getAttribute("aria-label"), b.getAttribute("title"), b.dataset.testid, b.textContent].join(" ");
+  const botoes = [...document.querySelectorAll("button, [role=button]")].filter((b) => b.offsetParent !== null);
+  if (botoes.some((b) => /\bpause\b|pausar/i.test(rotulo(b)))) return "tocando";
+  const play = botoes.find((b) => /\bplay\b|tocar|reproduzir/i.test(rotulo(b)));
+  if (!play) return "sem-botao";
+  play.click();
+  return "clicado";
+}
+
+function clicarPausa() {
+  const rotulo = (b) => [b.getAttribute("aria-label"), b.getAttribute("title"), b.dataset.testid, b.textContent].join(" ");
+  const botoes = [...document.querySelectorAll("button, [role=button]")].filter((b) => b.offsetParent !== null);
+  const pausa = botoes.find((b) => /\bpause\b|pausar/i.test(rotulo(b)));
+  if (pausa) { pausa.click(); return "pausado"; }
+  return botoes.some((b) => /\bplay\b|tocar|reproduzir/i.test(rotulo(b))) ? "parado" : "sem-botao";
+}
+
+// --- Foco: badge com os minutos no ícone da extensão, sempre visível na barra -----------------------
+// O serviço é a fonte (ele vê o grupo fechar); aqui só se guarda a cópia para o alarme redesenhar.
+async function mostrarFoco(foco) {
+  if (foco !== undefined) await chrome.storage.session.set({ foco });
+  const { foco: atual = null } = await chrome.storage.session.get("foco");
+  if (!atual) return chrome.action.setBadgeText({ text: "" });
+  const min = Math.max(0, Math.floor((Date.now() - new Date(atual.desde).getTime()) / 60000));
+  await chrome.action.setBadgeBackgroundColor({ color: COR_FOCO });
+  await chrome.action.setBadgeTextColor?.({ color: "#12141f" });
+  // O badge cabe ~4 caracteres: "25m", "1h05", "10h".
+  const h = Math.floor(min / 60);
+  const texto = min < 60 ? `${min}m` : h < 10 ? `${h}h${String(min % 60).padStart(2, "0")}` : `${h}h`;
+  await chrome.action.setBadgeText({ text: texto });
+  await chrome.action.setTitle({ title: `Foco: ${atual.titulo} (Alt+Q)` });
+}
+
+// --- YouTube "Assistir mais tarde" -------------------------------------------------------------------
+// Pela sessão do usuário: a lista não está na API pública. As chamadas imitam a própria página (mesmo
+// endpoint, mesmo corpo, cabeçalho de autenticação derivado do cookie SAPISID, Origin do YouTube).
+async function hashSapisid(cookie, ts) {
+  const dados = new TextEncoder().encode(`${ts} ${cookie} ${new URL(YOUTUBE).origin}`);
+  return [...new Uint8Array(await crypto.subtle.digest("SHA-1", dados))].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function autorizacao() {
+  const ts = Math.floor(Date.now() / 1000);
+  const partes = [];
+  for (const [nome, prefixo] of [["SAPISID", "SAPISIDHASH"], ["__1PSAPISID", "SAPISID1PHASH"], ["__3PSAPISID", "SAPISID3PHASH"]]) {
+    const c = await chrome.cookies?.get({ url: YOUTUBE, name: nome }).catch(() => null);
+    if (c?.value) partes.push(`${prefixo} ${ts}_${await hashSapisid(c.value, ts)}`);
+  }
+  return partes.join(" ");
+}
+
+// Pedidos da extensão saem com Origin chrome-extension://; a API interna espera a do YouTube.
+// Regra de sessão restrita aos pedidos desta extensão para youtubei.
+async function origemYoutube() {
+  await chrome.declarativeNetRequest.updateSessionRules({
+    removeRuleIds: [1],
+    addRules: [{
+      id: 1, priority: 1,
+      action: { type: "modifyHeaders", requestHeaders: [{ header: "origin", operation: "set", value: new URL(YOUTUBE).origin }] },
+      condition: { urlFilter: `|${YOUTUBE}youtubei/`, initiatorDomains: [chrome.runtime.id], resourceTypes: ["xmlhttprequest", "other"] },
+    }],
+  });
+}
+
+async function youtubei(caminho, corpo, cfg) {
+  await origemYoutube();
+  const auth = await autorizacao();
+  const r = await fetch(`${YOUTUBE}youtubei/v1/${caminho}?prettyPrint=false`, {
+    method: "POST", credentials: "include",
+    headers: {
+      "content-type": "application/json",
+      "x-youtube-client-name": cfg.nomeCliente, "x-youtube-client-version": cfg.versao,
+      "x-goog-authuser": "0", "x-origin": new URL(YOUTUBE).origin,
+      ...(auth ? { authorization: auth } : {}),
+    },
+    body: JSON.stringify({ context: contexto(cfg), ...corpo }),
+  });
+  if (!r.ok) throw new Error(`YouTube respondeu ${r.status}`);
+  return r.json();
+}
+
+async function paginaWL() {
+  const r = await fetch(`${YOUTUBE}playlist?list=WL`, { credentials: "include" });
+  if (!r.ok) throw new Error(`YouTube respondeu ${r.status}`);
+  const { dados, cfg } = extrairInicial(await r.text());
+  if (!cfg.logado) throw new Error("sem login no YouTube neste Brave");
+  if (!dados) throw new Error("não reconheci a página da playlist");
+  await chrome.storage.session.set({ cfgYoutube: cfg });
+  return { dados, cfg };
+}
+
+async function lerYoutube() {
+  const { dados, cfg } = await paginaWL();
+  let { videos, continuacao } = extrairVideos(dados, YOUTUBE);
+  const vistos = new Set(videos.map((v) => v.id));
+  // Limite folgado (100 por página): uma lista que nunca acaba seria erro de leitura, não 50 mil vídeos.
+  for (let pagina = 0; continuacao && pagina < 100; pagina++) {
+    const r = extrairVideos(await youtubei("browse", { continuation: continuacao }, cfg), YOUTUBE);
+    for (const v of r.videos) if (!vistos.has(v.id)) { vistos.add(v.id); videos.push(v); }
+    continuacao = r.continuacao;
+  }
+  return { ok: true, videos };
+}
+
+// Remove só aquele vídeo do "Assistir mais tarde": é a ação do botão "Adicionado" da própria página
+// (por id de vídeo; a WL não tem o mesmo vídeo duas vezes).
+async function removerDoYoutube(videoId) {
+  const { cfgYoutube } = await chrome.storage.session.get("cfgYoutube");
+  const cfg = cfgYoutube ?? (await paginaWL()).cfg;
+  const r = await youtubei("browse/edit_playlist", {
+    playlistId: "WL", actions: [{ action: "ACTION_REMOVE_VIDEO_BY_VIDEO_ID", removedVideoId: videoId }],
+  }, cfg);
+  return r.status === "STATUS_SUCCEEDED" ? { ok: true } : { ok: false, motivo: "o YouTube não confirmou a remoção" };
 }
 
 const mudou = () => agendar();
+// "Última vez tocado" do Quests: olhar uma aba do grupo conta como mexer nele.
+chrome.tabs.onActivated.addListener(async ({ tabId }) => {
+  const t = await chrome.tabs.get(tabId).catch(() => null);
+  if (t && t.groupId !== SEM_GRUPO) enviar({ tipo: "ativa", grupo: t.groupId });
+});
 chrome.tabs.onCreated.addListener(mudou);
 chrome.tabs.onRemoved.addListener((_, info) => { if (!info.isWindowClosing) agendar(); });
 chrome.tabs.onUpdated.addListener((_, m) => {
@@ -166,6 +346,7 @@ chrome.tabGroups.onMoved.addListener(mudou);
 
 // Reconecta se o serviço caiu e cobre o que não gera evento (Sync do celular).
 chrome.alarms.create("batida", { periodInMinutes: 1 });
-chrome.alarms.onAlarm.addListener(() => { conectar(); agendar(0); });
+chrome.alarms.onAlarm.addListener(() => { conectar(); agendar(0); mostrarFoco(); });
 setInterval(() => enviar({ tipo: "ping" }), 20000); // mantém o service worker vivo
 conectar();
+mostrarFoco(); // service worker reiniciado: redesenha o badge a partir da cópia da sessão

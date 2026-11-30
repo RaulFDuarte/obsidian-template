@@ -12,7 +12,7 @@ Quatro notas em `Prática/`, pensadas para ficarem abertas lado a lado:
 |---|---|
 | `Caixa de Entrada.md` | Captura rápida e bagunçada do dia. Tudo cai aqui primeiro. |
 | `Projetos.md` | Fonte única das tarefas. Áreas (H1) → épicos (tarefa de topo) → subtarefas. Só o que está aqui é rastreado. |
-| `Painel.md` | Painel: calendário (mês/semana/dia, arrastar para reagendar, ordem manual do dia) e listas de Atrasadas e Sem Data. Não se edita à mão. |
+| `Painel.md` | Painel: calendário (mês/semana/dia, arrastar para reagendar, ordem manual do dia, botão direito no dia para criar tarefa ou dar data a uma sem data, uso completo por teclado). Não se edita à mão. |
 | `Lembretes.md` | Metas, ideias e assuntos de longo prazo, em formato livre. Fora do painel. |
 
 Tarefas usam a sintaxe do plugin Tasks: `⏳` data planejada (flexível), `📅` prazo (inegociável), prioridades `🔺 ⏫ 🔼 🔽 ⏬`. Veja `Prática/Projetos.md` para um exemplo da estrutura.
@@ -31,9 +31,19 @@ Converse com o agente na pasta do vault (ex.: "processar inbox", "revisão seman
 
 ### Triagem sem sair do Obsidian
 
-O plugin `flow-inbox` (incluído) mostra a Caixa de Entrada como um painel, embutido no topo de `Projetos.md` pelo bloco `flow-caixa`. O botão **Enviar ao agente** roda a triagem em segundo plano (`.agents/scripts/flow-skill.sh`): as perguntas do agente aparecem na própria nota, com caixas de seleção e campos de resposta, e cada novo clique envia uma rodada. Lá também se aplica a triagem final.
+A Caixa de Entrada é uma nota markdown comum; o plugin `flow-inbox` (incluído) só põe no topo dela o botão **Enviar ao agente** (também no ribbon), que roda a triagem em segundo plano (`.agents/scripts/flow-skill.sh`): as perguntas do agente aparecem na própria nota, com caixas de seleção e campos de resposta, e cada novo clique envia uma rodada. Lá também se aplica a triagem final.
 
 Linhas da Caixa começadas com `*` são instruções diretas para o agente, não tarefas.
+
+### Botões que só aparecem quando há o que fazer
+
+O mesmo plugin põe outros botões no topo das notas, cada um visível só quando se aplica e também disponível como comando com atalho (`Alt+Shift+…`, mostrado no botão):
+
+- **Caixa de Entrada · 🔁 Revisão semanal**: aparece uma semana depois da última revisão. A revisão conversa pela Caixa, rodada a rodada, como a triagem.
+- **Projetos · 🗄️ Arquivar concluídas**: aparece quando há tarefas `[x]` sem nada aberto abaixo. Move essas tarefas para `Recursos/Histórico.md`, recriando lá as mesmas categorias do Projetos, sem IA (`.agents/scripts/projetos.js`). O calendário do Painel continua mostrando as tarefas arquivadas.
+- **Painel · ⏰ Reagendar atrasadas / ⚖️ Rebalancear dias cheios**: aparecem quando há `⏳` no passado ou um dia útil com mais de 3 tarefas; o agente aplica o `agendamento-dinamico` e o resultado fica no topo do Painel.
+
+As contagens são refeitas só quando o Projetos é salvo, a partir do texto que o Obsidian já entrega nesse evento, e na virada do dia: não há polling.
 
 ## Requisitos
 

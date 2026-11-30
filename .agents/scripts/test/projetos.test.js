@@ -1,0 +1,126 @@
+// node --test .agents/scripts/test
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { analisar, serializar, arquivar, contarArquivaveis, contarAtrasadas, diasCheios } = require('../projetos.js');
+
+const PROJ = [
+	'### 📋️ Sem Categoria',
+	'- [x] solta feita ✅ 2026-11-01',
+	'- [ ] solta aberta',
+	'',
+	'---',
+	'## 💎 Obsidian',
+	'- [ ] 🧱 Épico #tag ⏳ 2026-12-01',
+	'\t- [x] filha feita ✅ 2026-11-02',
+	'\t\t- contexto da filha',
+	'\t- [ ] filha aberta',
+	'- [x] épico fechado ✅ 2026-11-03',
+	'\t- [x] sub ✅ 2026-11-03',
+	'\t- [-] cancelada',
+	'- [x] pai feito com filha aberta',
+	'\t- [ ] ainda aberta',
+	'- [x] 🟢 [[Prática/Tarefas/Brave/grupo|grupo]] ✅ 2026-11-04',
+	'- [x] [[Arquivo/Brave/velho|velho]] ✅ 2026-11-04',
+	'',
+	'---',
+	'## 🏠 Casa',
+	'- [ ] nada feito',
+	'',
+].join('\n');
+
+test('analisar e serializar devolvem o texto original', () => {
+	for (const t of [PROJ, '', 'texto\n\n- a\n\n\t- b\n- c\n# T\nx', '- a\n\tcontinua\n\n  - b\n']) {
+		assert.equal(serializar(analisar(t)), t);
+	}
+});
+
+test('tira só as subárvores concluídas e fechadas, menos as de notas vivas do Brave', () => {
+	const r = arquivar(PROJ, '');
+	assert.equal(r.tarefas, 6); // solta, filha, épico fechado + sub + cancelada, Arquivo/Brave
+	assert.equal(r.projetos, [
+		'### 📋️ Sem Categoria',
+		'- [ ] solta aberta',
+		'',
+		'---',
+		'## 💎 Obsidian',
+		'- [ ] 🧱 Épico #tag ⏳ 2026-12-01',
+		'\t- [ ] filha aberta',
+		'- [x] pai feito com filha aberta',
+		'\t- [ ] ainda aberta',
+		'- [x] 🟢 [[Prática/Tarefas/Brave/grupo|grupo]] ✅ 2026-11-04',
+		'',
+		'---',
+		'## 🏠 Casa',
+		'- [ ] nada feito',
+		'',
+	].join('\n'));
+	assert.equal(r.historico, [
+		'### 📋️ Sem Categoria',
+		'- [x] solta feita ✅ 2026-11-01',
+		'',
+		'---',
+		'## 💎 Obsidian',
+		'- 🧱 Épico #tag ⏳ 2026-12-01',
+		'\t- [x] filha feita ✅ 2026-11-02',
+		'\t\t- contexto da filha',
+		'- [x] épico fechado ✅ 2026-11-03',
+		'\t- [x] sub ✅ 2026-11-03',
+		'\t- [-] cancelada',
+		'- [x] [[Arquivo/Brave/velho|velho]] ✅ 2026-11-04',
+		'',
+	].join('\n'));
+	assert.equal(contarArquivaveis(r.projetos), 0);
+});
+
+test('mescla no Histórico existente, na ordem das categorias do Projetos', () => {
+	const hist = '- [x] antiga sem categoria ✅ 2026-10-01\n\n---\n## 🏠 Casa\n- [x] lavar ✅ 2026-10-02\n';
+	const proj = '## 💎 Obsidian\n- [x] nova ✅ 2026-11-05\n\n---\n## 🏠 Casa\n- [x] varrer ✅ 2026-11-05\n';
+	const r = arquivar(proj, hist);
+	assert.equal(r.historico, [
+		'- [x] antiga sem categoria ✅ 2026-10-01',
+		'',
+		'---',
+		'## 💎 Obsidian',
+		'- [x] nova ✅ 2026-11-05',
+		'',
+		'---',
+		'## 🏠 Casa',
+		'- [x] lavar ✅ 2026-10-02',
+		'- [x] varrer ✅ 2026-11-05',
+		'',
+	].join('\n'));
+	assert.equal(r.projetos, '## 💎 Obsidian\n\n---\n## 🏠 Casa\n');
+});
+
+test('épico concluído depois substitui o bullet que já guardava as filhas', () => {
+	const p1 = '## A\n- [ ] Épico ⏳ 2026-11-01\n\t- [x] um ✅ 2026-11-01\n\t- [ ] dois\n';
+	const r1 = arquivar(p1, '');
+	const p2 = r1.projetos.replace('- [ ] Épico ⏳ 2026-11-01', '- [x] Épico ⏳ 2026-11-01 ✅ 2026-11-09').replace('- [ ] dois', '- [x] dois ✅ 2026-11-09');
+	const r2 = arquivar(p2, r1.historico);
+	assert.equal(r2.historico, '## A\n- [x] Épico ⏳ 2026-11-01 ✅ 2026-11-09\n\t- [x] um ✅ 2026-11-01\n\t- [x] dois ✅ 2026-11-09\n');
+	assert.equal(r2.projetos, '## A\n');
+});
+
+test('nada a arquivar devolve os textos intactos', () => {
+	const r = arquivar('## A\n- [ ] x\n', 'h\n');
+	assert.deepEqual(r, { projetos: '## A\n- [ ] x\n', historico: 'h\n', tarefas: 0 });
+});
+
+test('atrasadas: abertas com ⏳ antes de hoje', () => {
+	const p = '- [ ] a ⏳ 2026-11-29\n- [/] b ⏳ 2026-11-01\n- [x] c ⏳ 2026-11-01\n- [ ] d ⏳ 2026-11-30\n- [ ] e 📅 2026-11-01\n';
+	assert.equal(contarAtrasadas(p, '2026-11-30'), 2);
+});
+
+test('dias cheios: mais de 3 no dia útil, folga no útil anterior, pai e filho contam uma vez', () => {
+	const seg = '2026-11-30'; // segunda
+	const p = [
+		'- [ ] a ⏳ 2026-12-01', '- [ ] c 📅 2026-12-01',
+		'- [ ] pai ⏳ 2026-12-01', '\t- [ ] filho ⏳ 2026-12-01',
+		'- [ ] sexta ⏳ 2026-12-04', '- [ ] sab ⏳ 2026-12-05', '- [ ] dom ⏳ 2026-12-06', '- [ ] sexta2 ⏳ 2026-12-04',
+		'- [ ] atrasada ⏳ 2026-11-20', '- [ ] hoje ⏳ 2026-11-30',
+	].join('\n');
+	assert.deepEqual(diasCheios(p, seg), [{ dia: '2026-12-04', tarefas: 4 }]);
+	assert.deepEqual(diasCheios(p, seg, { limite: 1 }).map((d) => d.dia), ['2026-11-30', '2026-12-01', '2026-12-04']);
+	assert.deepEqual(diasCheios(p, seg, { workdays: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] }), []);
+});

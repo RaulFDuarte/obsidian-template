@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mesclar, nomeArquivo, planejar } from "../modelo.mjs";
-import { acrescentarCaixa, adicionarTarefas, concluirTarefa, escreverNota, lerNota, marcarEstados, moverNaTarefa, renomearNaTarefa, statusTarefa } from "../notas.mjs";
+import { acrescentarCaixa, adicionarTarefas, campo, comCampos, comNotaDoGrupo, notasDoGrupo, concluirTarefa, escreverNota, lerNota, marcarEstados, moverNaTarefa, renomearNaTarefa, statusTarefa } from "../notas.mjs";
+import { itensBacklog, lerAcao } from "../quests.mjs";
+import { extrairInicial, extrairVideos } from "../extension/youtube.js";
+import { continuacao, paginaInicial } from "./youtube-falso.mjs";
 
 const i = (...u) => u.map((url) => ({ url, titulo: url }));
 const urls = (m) => m.itens.map((x) => x.url);
@@ -151,4 +154,93 @@ test("tarefa concluída só libera o arquivamento quando o grupo já não existe
   assert.equal(ent(aba, [{ id: 7, titulo: "G", cor: "red" }], []).semGrupo, false);
   assert.equal(ent([], [], []).semGrupo, true);
   assert.equal(ent([], [], null).semGrupo, false); // Sync ilegível: não arquiva
+});
+
+const comExtras = "---\nid: x\ncategoria: Estudos\ncor: red\ntags:\n  - a\nestado: fechado\nrevisar: 2026-12-02\n---\n\n- [a](https://a)\n";
+test("nota: frontmatter do usuário sobrevive à reescrita, na ordem", () => {
+  const n = lerNota(comExtras, "N");
+  assert.deepEqual(n.extras, ["categoria: Estudos", "tags:", "  - a", "revisar: 2026-12-02"]);
+  assert.equal(n.cor, "red");
+  const texto = escreverNota(n);
+  assert.ok(texto.startsWith("---\nid: x\ncor: red\nestado: fechado\ncategoria: Estudos\ntags:\n  - a\nrevisar: 2026-12-02\n---\n"));
+  assert.equal(escreverNota(lerNota(texto, "N")), texto); // estável: reescrever de novo não muda nada (sem laço)
+});
+test("nota: trocar, acrescentar e remover campos do usuário", () => {
+  const n = comCampos(lerNota(comExtras, "N"), { revisar: "2026-12-06", adiamentos: 2, motivo: null });
+  assert.equal(campo(n, "revisar"), "2026-12-06");
+  assert.equal(campo(n, "adiamentos"), "2");
+  const sem = comCampos(n, { revisar: null, adiamentos: null });
+  assert.equal(campo(sem, "revisar"), "");
+  assert.deepEqual(sem.extras, ["categoria: Estudos", "tags:", "  - a"]);
+});
+test("planejar passa os campos do usuário adiante", () => {
+  const r = fechado({ notas: [{ ...lerNota(comExtras, "G"), id: "n", arquivo: "G", itens: i("a") }] });
+  assert.ok(r.grava[0].extras.includes("categoria: Estudos"));
+  assert.ok(escreverNota(r.grava[0]).includes("revisar: 2026-12-02"));
+});
+
+test("backlog: só notas vivas, campos do frontmatter e tocado com recuo para o mtime", () => {
+  const notas = [
+    { ...lerNota(comExtras, "Estudar"), id: "x" },
+    { ...lerNota("---\nid: y\nestado: aberto\nadiamentos: lixo\nrevisar: amanhã\nmotivo: porque sim\n---\n", "Outro"), id: "y" },
+    { ...lerNota("---\nid: z\nestado: concluido\n---\n", "Feito"), id: "z" },
+  ];
+  const r = itensBacklog(notas, { x: Date.UTC(2026, 10, 20) }, () => Date.UTC(2026, 10, 1));
+  assert.deepEqual(r, [
+    { id: "x", titulo: "Estudar", categoria: "Estudos", motivo: null, revisar: "2026-12-02", adiamentos: 0, prioridade: 1500, notas: [], tocadoEm: "2026-11-20T00:00:00.000Z" },
+    { id: "y", titulo: "Outro", categoria: null, motivo: "porque sim", revisar: null, adiamentos: 0, prioridade: 1500, notas: [], tocadoEm: "2026-11-01T00:00:00.000Z" },
+  ]);
+});
+test("ação: só formatos válidos passam", () => {
+  assert.deepEqual(lerAcao({ acao: "abrir", id: "x" }), { acao: "abrir", id: "x" });
+  assert.deepEqual(lerAcao({ acao: "adiar", id: "x", revisar: "2026-12-02", adiamentos: 1 }), { acao: "adiar", id: "x", revisar: "2026-12-02", adiamentos: 1 });
+  assert.equal(lerAcao({ acao: "adiar", id: "x", revisar: "2026-12-02\nestado: apagado", adiamentos: 1 }), null);
+  assert.equal(lerAcao({ acao: "adiar", id: "x", revisar: "2026-12-02", adiamentos: 0 }), null);
+  assert.equal(lerAcao({ acao: "arquivar", id: "x" }), null);
+  assert.deepEqual(lerAcao({ acao: "nota", id: "x", texto: " linha 1\nlinha 2 " }), { acao: "nota", id: "x", texto: "linha 1 linha 2" });
+  assert.equal(lerAcao({ acao: "nota", id: "x", texto: "   " }), null);
+  assert.deepEqual(lerAcao({ acao: "priorizar", prioridades: { a: 1516, b: 1484 } }), { acao: "priorizar", prioridades: { a: 1516, b: 1484 } });
+  assert.equal(lerAcao({ acao: "priorizar", prioridades: { a: "1516\nestado: apagado" } }), null);
+  assert.equal(lerAcao({ acao: "priorizar", prioridades: { "a\nb": 1 } }), null);
+  assert.deepEqual(lerAcao({ acao: "youtubeRemover", videoId: "fOT0BUpITw8" }), { acao: "youtubeRemover", videoId: "fOT0BUpITw8" });
+  assert.equal(lerAcao({ acao: "youtubeRemover", videoId: "../x" }), null);
+  assert.deepEqual(lerAcao({ acao: "encerrar" }), { acao: "encerrar" });
+  assert.equal(lerAcao(null), null);
+});
+
+test("notas do grupo: seção própria, preservada e nunca lida como aba", () => {
+  const base = lerNota("---\nid: x\nestado: aberto\nprioridade: 1530\n---\n\n- [a](https://a)\ntexto livre\n", "G");
+  const n1 = comNotaDoGrupo(base, "ver o cap. 3\nhttps://b.c", "2026-11-30 10:05");
+  const n2 = comNotaDoGrupo(lerNota(escreverNota(n1), "G"), "[link](https://c.d) feito", "2026-11-30 11:00");
+  const texto = escreverNota(n2);
+  const relida = lerNota(texto, "G");
+  assert.deepEqual(relida.itens.map((i) => i.url), ["https://a"]); // notas não viram abas
+  assert.deepEqual(notasDoGrupo(relida), [
+    { quando: "2026-11-30 10:05", texto: "ver o cap. 3 https://b.c" },
+    { quando: "2026-11-30 11:00", texto: "[link](https://c.d) feito" },
+  ]);
+  assert.equal(escreverNota(lerNota(texto, "G")), texto); // ciclo estável
+  assert.ok(texto.includes("texto livre\n## Notas\n- 2026-11-30 10:05 ver o cap. 3 https://b.c\n- 2026-11-30 11:00"));
+  assert.equal(itensBacklog([{ ...relida, id: "x" }], {}, () => 0)[0].prioridade, 1530);
+});
+test("notas do grupo: nova linha entra no fim da seção, antes do próximo título", () => {
+  const n = comNotaDoGrupo({ resto: "## Notas\n- 2026-11-01 09:00 a\n## Outra\nb" }, "c", "2026-11-02 10:00");
+  assert.equal(n.resto, "## Notas\n- 2026-11-01 09:00 a\n- 2026-11-02 10:00 c\n## Outra\nb");
+});
+
+const thumb = (id) => `https://i.ytimg.com/vi/${id}/hq.jpg`;
+test("youtube: página inicial, continuação certa e campos do vídeo", () => {
+  const { dados, cfg } = extrairInicial(paginaInicial(["aaaaaa1", "bbbbbb2"], "T1", thumb));
+  assert.equal(cfg.logado, true);
+  assert.equal(cfg.versao, "2.20261125.00.00");
+  const p1 = extrairVideos(dados, "https://www.youtube.com/");
+  assert.equal(p1.continuacao, "T1"); // não o token da seção seguinte
+  assert.deepEqual(p1.videos[0], {
+    id: "aaaaaa1", titulo: "Vídeo aaaaaa1", canal: "Canal aaaaaa1", duracao: "7:07",
+    thumb: "https://i.ytimg.com/vi/aaaaaa1/hq.jpg?w=246", url: "https://www.youtube.com/watch?v=aaaaaa1",
+  });
+  const p2 = extrairVideos(continuacao(["cccccc3"], null, thumb), "https://www.youtube.com/");
+  assert.deepEqual(p2.videos.map((v) => v.id), ["cccccc3"]);
+  assert.equal(p2.continuacao, null);
+  assert.equal(extrairInicial(paginaInicial([], null, thumb, false)).cfg.logado, false);
 });

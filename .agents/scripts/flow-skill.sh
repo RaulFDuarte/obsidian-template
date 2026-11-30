@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Roda uma skill do vault em headless (Claude Code ou Kiro CLI, conforme flow.config.json), com a Caixa de Entrada como interface.
+# Roda uma skill do vault em headless (Claude Code ou Kiro CLI, conforme flow.config.json).
 # Uso: flow-skill.sh <skill> [argumento]   ex.: flow-skill.sh processar-inbox modo-nota
+# Com `modo-nota` (processar-inbox, revisao-semanal) a interface é a Caixa de Entrada: status e resultado
+# vão para a nota. Outros argumentos (agendamento-dinamico atrasadas|rebalancear) só imprimem o resultado.
 # O script cuida do que é determinístico (feedback na nota, backup, lock); o agente, do que é semântico.
 set -uo pipefail
 export PATH="$HOME/.local/bin:$PATH" # o Obsidian não herda o PATH do shell
@@ -23,7 +25,12 @@ mkdir -p "$STATE/backups/$ts"
 cp "$VAULT"/Prática/*.md "$VAULT"/Prática/Tarefas/*.md "$VAULT"/Recursos/*.md "$STATE/backups/$ts/" 2>/dev/null
 
 # Feedback imediato: as capturas saem da tela (vão para o frontmatter) e aparece "processando".
-if [ "$(caixa begin)" = "VAZIA" ]; then notify "Caixa vazia"; exit 0; fi
+nota=false; [ "$arg" = "modo-nota" ] && nota=true
+fase_antes=""
+case "$skill" in
+processar-inbox) if [ "$(caixa begin)" = "VAZIA" ]; then notify "Caixa vazia"; exit 0; fi ;;
+revisao-semanal) fase_antes=$(caixa fase revisao-semanal); caixa loading ;; # não consome as capturas
+esac
 
 cd "$VAULT"
 # Agente e modelo vêm de flow.config.json: "agent" (claude | kiro) e "modelo" (um por agente).
@@ -44,7 +51,8 @@ if ! disponivel "$agent"; then
 fi
 
 modelo=$(cfg "c.get('modelo',{}).get('$agent','')")
-prompt="Hoje é $(date +%F). Execução headless: siga o modo nota da skill."
+if $nota; then prompt="Hoje é $(date +%F). Execução headless: siga o modo nota da skill."
+else prompt="Hoje é $(date +%F). Execução headless, sem chat e sem perguntas: siga a seção Headless da skill com o argumento \`$arg\`. A resposta final é o relatório curto em pt-BR (primeira linha = resumo de até 120 caracteres)."; fi
 if [ -n "$fallback" ]; then
 	prompt="$prompt
 
@@ -52,9 +60,11 @@ if [ -n "$fallback" ]; then
 fi
 if ! disponivel "$agent"; then
 	echo "nenhum harness disponível: instale 'claude' ou 'kiro-cli' (configurado: $agent)" >"$STATE/err.log"
-	cp "$STATE/backups/$ts/Caixa de Entrada.md" "$CAIXA"
-	caixa callout fail "Nenhum harness de IA instalado (claude ou kiro-cli). Suas capturas foram devolvidas à nota.
+	if $nota; then
+		cp "$STATE/backups/$ts/Caixa de Entrada.md" "$CAIXA"
+		caixa callout fail "Nenhum harness de IA instalado (claude ou kiro-cli). Suas capturas foram devolvidas à nota.
 Log: $STATE/err.log"
+	fi
 	notify "nenhum harness disponível"
 	exit 127
 fi
@@ -79,13 +89,32 @@ code=$?
 echo "$out" > "$STATE/last.log"
 
 if [ $code -eq 0 ]; then
-	caixa finalize
-	caixa callout ok "$out"
+	if $nota; then
+		caixa finalize
+		caixa callout ok "$out"
+	else
+		echo "$out" # o plugin mostra no Painel
+	fi
 	notify "$(echo "$out" | head -n 1)"
+	# Revisão aplicada (decisao-final -> idle): registra a data para o botão sumir por uma semana.
+	if [ "$skill" = revisao-semanal ] && [ "$fase_antes" = decisao-final ] && [ "$(caixa fase revisao-semanal)" = idle ]; then
+		python3 - "$VAULT/Prática/.flow-estado.json" <<'PY'
+import json, sys, datetime
+p = sys.argv[1]
+try: e = json.load(open(p, encoding="utf-8"))
+except Exception: e = {}
+e["ultimaRevisao"] = datetime.date.today().isoformat()
+json.dump(e, open(p, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+PY
+	fi
 else
-	cp "$STATE/backups/$ts/Caixa de Entrada.md" "$CAIXA" # devolve as capturas à nota
-	caixa callout fail "Falhou. Suas capturas foram devolvidas à nota.
+	if $nota; then
+		cp "$STATE/backups/$ts/Caixa de Entrada.md" "$CAIXA" # devolve as capturas à nota
+		caixa callout fail "Falhou. Suas capturas foram devolvidas à nota.
 Log: $STATE/err.log"
+	else
+		echo "❌ Falhou. Backup das notas em $STATE/backups/$ts · log em $STATE/err.log"
+	fi
 	notify "falhou, veja $STATE/err.log"
 fi
 exit $code

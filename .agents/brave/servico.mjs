@@ -3,13 +3,15 @@
 import { execFile } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { lerLoja, pastaPerfil } from "./loja.mjs";
 import { SOLTAS, gerenciada, planejar } from "./modelo.mjs";
-import { acrescentarCaixa, adicionarTarefas, escreverNota, gravar, lerNota, concluirTarefa, marcarEstados, moverNaTarefa, renomearNaTarefa, statusTarefa } from "./notas.mjs";
+import { acrescentarCaixa, adicionarTarefas, comCampos, comNotaDoGrupo, escreverNota, gravar, lerNota, concluirTarefa, marcarEstados, moverNaTarefa, renomearNaTarefa, statusTarefa } from "./notas.mjs";
+import { itensBacklog, lerAcao } from "./quests.mjs";
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const VAULT = process.env.FLOW_BRAVE_VAULT ?? path.resolve(AQUI, "../..");
@@ -28,6 +30,12 @@ const BASE_ESTADO = WINDOWS
   ? process.env.LOCALAPPDATA ?? path.join(os.homedir(), "AppData", "Local")
   : process.env.XDG_STATE_HOME ?? path.join(os.homedir(), ".local/state");
 const ESTADO = path.join(BASE_ESTADO, "flow-brave", `${hashVault}.json`);
+// Fora do ESTADO de propósito: aquele é refeito do zero a cada ciclo pelo planejar.
+const TOCADOS = path.join(BASE_ESTADO, "flow-brave", `${hashVault}-tocados.json`);
+const FOCO = path.join(BASE_ESTADO, "flow-brave", `${hashVault}-foco.json`);
+const YOUTUBE = path.join(BASE_ESTADO, "flow-brave", `${hashVault}-youtube.json`);
+// Removidos do "Assistir mais tarde" pelo Quests: registro só de leitura, fora da pasta sincronizada.
+const NOTA_YOUTUBE = path.join(PRATICA, "Tarefas", "YouTube WL.md");
 const PERFIL = pastaPerfil();
 
 const manifesto = JSON.parse(fs.readFileSync(path.join(AQUI, "extension/manifest.json"), "utf8"));
@@ -86,6 +94,203 @@ async function abrirPorLink({ tabId, url }) {
   if (!r.ok) return console.error(`link não abriu "${titulo}": ${r.motivo}`);
   esperaAbrir.set(titulo, Date.now() + 15000);
   conexao?.send(JSON.stringify({ tipo: "focar", tabId, url }));
+}
+
+// "Última vez tocado" por id de nota: o mtime não serve sozinho porque o serviço reescreve notas sem o usuário mexer.
+let tocados = (() => { try { return JSON.parse(fs.readFileSync(TOCADOS, "utf8")); } catch { return {}; } })();
+function tocar(id, forcar = false, agora = Date.now()) {
+  if (!forcar && agora - (tocados[id] ?? 0) < 60000) return; // ativar abas é frequente; um registro por minuto basta
+  tocados = { ...tocados, [id]: agora };
+  try { gravar(TOCADOS, JSON.stringify(tocados)); } catch (e) { console.error("tocados:", e.message); }
+}
+const idDoGrupo = (groupId) => Object.entries(lerEstado().grupos ?? {}).find(([, b]) => b.groupId === groupId)?.[0];
+
+function pedirExtensao(m, ms = 30000) {
+  if (!conexao) return Promise.resolve({ ok: false, motivo: "extensão desconectada" });
+  return new Promise((ok) => {
+    const id = ++seq;
+    const t = setTimeout(() => { esperando.delete(id); ok({ ok: false, motivo: "sem resposta da extensão" }); }, ms);
+    esperando.set(id, (r) => { clearTimeout(t); ok(r); });
+    conexao.send(JSON.stringify({ ...m, id }));
+  });
+}
+
+/** Leva até o grupo: foca se aberto; se fechado, abre pelo botão do Brave (como o clique em link) e foca. */
+async function irAoGrupo(id) {
+  const base = lerEstado().grupos?.[id];
+  if (!base) return { ok: false, motivo: "grupo ainda não sincronizado" };
+  if (base.estado === "aberto" && base.groupId != null) return pedirExtensao({ tipo: "focarGrupo", groupId: base.groupId });
+  if (base.estado !== "fechado") return { ok: false, motivo: `grupo ${base.estado}` };
+  const repetidos = Object.values(lerEstado().grupos ?? {}).filter((b) => b.estado === "fechado" && b.titulo === base.titulo);
+  if (repetidos.length > 1) return { ok: false, motivo: `há mais de um grupo "${base.titulo}"` };
+  const r = await interface_("abrir", base.titulo);
+  if (!r.ok) return { ok: false, motivo: r.motivo };
+  esperaAbrir.set(base.titulo, Date.now() + 15000);
+  const url = base.itens[0]?.url;
+  return url ? pedirExtensao({ tipo: "focar", url }) : { ok: true };
+}
+
+/**
+ * Lê, muda e grava a nota numa só fatia síncrona, fora do ciclo: o ciclo lê as notas antes de esperar o
+ * navegador e grava depois, então uma escrita no meio seria sobrescrita. Devolve false se a nota sumiu.
+ */
+async function mudarNotas(mudancas) {
+  while (rodando) await new Promise((r) => setTimeout(r, 100));
+  const notas = lerNotas().notas;
+  let feitas = 0;
+  for (const [id, mudar] of Object.entries(mudancas)) {
+    const nota = notas.find((n) => n.id === id);
+    if (!nota || nota.conflito) continue;
+    gravar(path.join(PASTA, `${nota.arquivo}.md`), escreverNota(mudar(nota)));
+    feitas++;
+  }
+  return feitas;
+}
+const mudarNota = async (id, campos) => (await mudarNotas({ [id]: (n) => comCampos(n, campos) })) === 1;
+
+// --- Foco: um grupo por vez, com timer. Fica aqui (e não na página) porque o badge, o popup e todas as
+// novas abas precisam concordar, e só o ciclo vê o grupo ser fechado à mão.
+let foco = (() => { try { return JSON.parse(fs.readFileSync(FOCO, "utf8")); } catch { return null; } })();
+const focoPublico = () => foco && { id: foco.id, titulo: foco.titulo, desde: foco.desde };
+function mudarFoco(novo) {
+  foco = novo;
+  try { novo ? gravar(FOCO, JSON.stringify(novo)) : fs.rmSync(FOCO, { force: true }); } catch (e) { console.error("foco:", e.message); }
+  conexao?.send(JSON.stringify({ tipo: "foco", foco: focoPublico() }));
+}
+
+/** Encerra o foco: brain.fm pausa e o grupo fecha salvo (nunca apagado). `fechar` = false quando ele já fechou. */
+async function encerrarFoco(fechar) {
+  const atual = foco;
+  if (!atual) return { ok: true, avisos: [] };
+  mudarFoco(null);
+  console.log(`foco encerrado: "${atual.titulo}"${fechar ? "" : " (grupo fechado no Brave)"}`);
+  const avisos = [];
+  const base = lerEstado().grupos?.[atual.id];
+  const [som, grupo] = await Promise.all([
+    pedirExtensao({ tipo: "brainfmPausar" }),
+    fechar && base?.estado === "aberto" ? fecharGrupo(base.titulo) : { ok: true },
+  ]);
+  if (!som.ok) avisos.push(`brain.fm: ${som.motivo}.`);
+  if (!grupo.ok) avisos.push(`Não consegui fechar o grupo (${grupo.motivo}).`);
+  return { ok: true, avisos };
+}
+
+async function fecharGrupo(titulo) {
+  if (WINDOWS) return { ok: false, motivo: "no Windows o grupo só fecha pelo cabeçalho; feche à mão" };
+  const r = await interface_("fechar", titulo);
+  // Fechar salvo não é apagar: o ciclo lê o grupo como "fechado" e mantém nota e tarefa.
+  if (r.ok) esperaAbrir.set(titulo, Date.now() + 15000);
+  return r;
+}
+
+/** Depois do ciclo: o grupo em foco já apareceu aberto e agora não está mais, então foi fechado à mão. */
+function conferirFoco(grupos) {
+  if (!foco) return;
+  const aberto = grupos[foco.id]?.estado === "aberto";
+  if (aberto && !foco.visto) mudarFoco({ ...foco, visto: true });
+  else if (!aberto && foco.visto) encerrarFoco(false).catch((e) => console.error("foco:", e));
+}
+
+// --- YouTube "Assistir mais tarde": a extensão lê com a sessão do usuário; aqui só o cache e o registro.
+const DIA = 24 * 60 * 60 * 1000;
+let youtube = (() => { try { return JSON.parse(fs.readFileSync(YOUTUBE, "utf8")); } catch { return { videos: [] }; } })();
+let lendoYoutube = null;
+
+// Motivos da extensão traduzidos para o que o usuário pode fazer (a página oferece "U tentar de novo").
+function motivoYoutube(motivo) {
+  if (/sem login/.test(motivo)) return "Entre na sua conta em youtube.com neste Brave.";
+  if (/sem resposta|desconectada/.test(motivo)) return "O Brave não respondeu (extensão desconectada ou YouTube lento).";
+  return `Não consegui ler a lista do YouTube: ${motivo}.`;
+}
+
+/** Extensão que ainda roda um service worker antigo: ela ignora os pedidos novos, sem erro nenhum. */
+function extensaoDesatualizada() {
+  if (!conexao || versaoExtensao === null || versaoExtensao === manifesto.version) return null;
+  return `A extensão no Brave está desatualizada (${versaoExtensao}; a atual é ${manifesto.version}). Recarregue-a em brave://extensions.`;
+}
+
+function atualizarYoutube() {
+  const velha = extensaoDesatualizada();
+  if (velha) {
+    youtube = { ...youtube, tentativaEm: Date.now(), erro: velha };
+    return Promise.resolve();
+  }
+  lendoYoutube ??= (async () => {
+    // Uma lista de 1000+ vídeos leva uns 15 s (100 por página); 2 minutos já é falha, não lentidão.
+    const r = await pedirExtensao({ tipo: "youtubeLer" }, 120000);
+    youtube = r.ok
+      ? { videos: r.videos, atualizadoEm: Date.now(), erro: null }
+      : { ...youtube, tentativaEm: Date.now(), erro: motivoYoutube(r.motivo) };
+    try { gravar(YOUTUBE, JSON.stringify(youtube)); } catch (e) { console.error("youtube:", e.message); }
+    console.log(r.ok ? `youtube: ${r.videos.length} vídeos` : `youtube falhou: ${r.motivo}`);
+  })().finally(() => { lendoYoutube = null; });
+  return lendoYoutube;
+}
+
+function listaYoutube() {
+  const velha = extensaoDesatualizada();
+  if (velha) return { videos: youtube.videos ?? [], atualizando: false, erro: velha };
+  // No máximo uma leitura por dia; se falhou, tenta de novo em 10 minutos, não a cada nova aba.
+  const velho = Date.now() - (youtube.atualizadoEm ?? 0) > DIA;
+  const esperar = Date.now() - (youtube.tentativaEm ?? 0) < 10 * 60000;
+  if (velho && !esperar && conexao) atualizarYoutube();
+  return { videos: youtube.videos ?? [], atualizando: !!lendoYoutube, erro: youtube.erro ?? null };
+}
+
+async function removerVideo(videoId) {
+  const video = (youtube.videos ?? []).find((v) => v.id === videoId);
+  if (!video) return { ok: false, motivo: "vídeo fora da lista" };
+  const r = await pedirExtensao({ tipo: "youtubeRemover", videoId });
+  if (!r.ok) return { ok: false, motivo: r.motivo };
+  youtube = { ...youtube, videos: youtube.videos.filter((v) => v.id !== videoId) };
+  try { gravar(YOUTUBE, JSON.stringify(youtube)); } catch {}
+  const quando = new Date();
+  const linha = `- ${hoje()} ${quando.toTimeString().slice(0, 5)} [${video.titulo.replace(/([\[\]])/g, "\\$1")}](${video.url}) - ${video.canal}`;
+  const atual = ler(NOTA_YOUTUBE, "# YouTube - Assistir mais tarde\n\nRemovidos da playlist pelo Quests (nova aba do Brave). Só registro: editar aqui não muda nada no YouTube.\n\n");
+  gravar(NOTA_YOUTUBE, `${atual.replace(/\n*$/, "\n")}${linha}\n`);
+  return { ok: true };
+}
+
+const agoraLocal = () => { const d = new Date(); return `${hoje()} ${d.toTimeString().slice(0, 5)}`; };
+
+async function acao(a) {
+  if (a.acao === "encerrar") return encerrarFoco(true);
+  if (a.acao === "irAoGrupo") {
+    const r = await irAoGrupo(a.id);
+    return { ok: true, avisos: r.ok ? [] : [`Não consegui abrir o grupo (${r.motivo}).`] };
+  }
+  if (a.acao === "nota") {
+    const ok = (await mudarNotas({ [a.id]: (n) => comNotaDoGrupo(n, a.texto, agoraLocal()) })) === 1;
+    return ok ? { ok: true } : { ok: false, motivo: "nota não encontrada" };
+  }
+  if (a.acao === "priorizar") {
+    const feitas = await mudarNotas(Object.fromEntries(Object.entries(a.prioridades).map(([id, p]) => [id, (n) => comCampos(n, { prioridade: p })])));
+    return { ok: feitas > 0, avisos: [] };
+  }
+  if (a.acao === "youtubeRemover") return removerVideo(a.videoId);
+  if (a.acao === "youtubeAtualizar") { await atualizarYoutube(); return { ok: !youtube.erro, avisos: youtube.erro ? [youtube.erro] : [] }; }
+  if (a.acao === "adiar") {
+    // Adiar não é mexer: sem registro, guarda o mtime de antes, senão a escrita da nota zeraria o "parado há".
+    const nota = tocados[a.id] == null && lerNotas().notas.find((n) => n.id === a.id);
+    if (nota) tocar(a.id, true, fs.statSync(path.join(PASTA, `${nota.arquivo}.md`)).mtimeMs);
+    const ok = await mudarNota(a.id, { revisar: a.revisar, adiamentos: a.adiamentos });
+    return ok ? { ok: true } : { ok: false, motivo: "nota não encontrada" };
+  }
+  // Abrir é o contrário de fugir da tarefa: zera a escada de adiamentos.
+  tocar(a.id, true);
+  await mudarNota(a.id, { revisar: null, adiamentos: null });
+  const nota = lerNotas().notas.find((n) => n.id === a.id);
+  mudarFoco({ id: a.id, titulo: nota?.arquivo ?? a.id, desde: new Date().toISOString(), visto: false });
+  const [grupo, som] = await Promise.all([irAoGrupo(a.id), pedirExtensao({ tipo: "brainfm" }, 40000)]);
+  const avisos = [];
+  if (!grupo.ok) avisos.push(`Não consegui abrir o grupo (${grupo.motivo}).`);
+  if (!som.ok) avisos.push(`brain.fm: ${som.motivo}.`);
+  return { ok: true, avisos };
+}
+
+function backlog() {
+  const mtime = (n) => { try { return fs.statSync(path.join(PASTA, `${n.arquivo}.md`)).mtimeMs; } catch { return Date.now(); } };
+  return { itens: itensBacklog(lerNotas().notas, tocados, mtime), foco: focoPublico() };
 }
 
 /** Nome livre em `pasta`: o próprio, ou com sufixo " (2)", " (3)"... */
@@ -156,6 +361,8 @@ function restaurarArquivados(projetos) {
   return p;
 }
 
+// Versão do service worker conectado: null até o primeiro estado (desconhecida, então não bloqueia nada).
+let versaoExtensao = null;
 let conexao = null, snap = null, rodando = false, pendente = false, seq = 0;
 const esperando = new Map();
 
@@ -224,6 +431,7 @@ async function ciclo() {
     p = arquivar(plano, p);
     const estados = Object.fromEntries(Object.values(plano.novoEstado.grupos ?? {}).map((g) => [g.arquivo, g.estado]));
     p = marcarEstados(p, REL, estados);
+    p = marcarEstados(p, REL_ARQUIVO, {}); // nota arquivada não tem grupo: 🟢/⚪ de antes ficaria mentindo
     if (p !== projetos) gravar(PROJETOS, p);
 
     const fila = [...(estado.avisos ?? []), ...avisos];
@@ -234,6 +442,7 @@ async function ciclo() {
     }
     const novo = { ...plano.novoEstado, avisos: restantes };
     if (JSON.stringify(novo) !== JSON.stringify(estado)) gravar(ESTADO, JSON.stringify(novo));
+    conferirFoco(plano.novoEstado.grupos ?? {});
     await acionarInterface(plano);
     console.log(`ciclo: ${snap.tabs.length} abas, ${snap.groups.length} grupos abertos, ${loja?.length ?? "?"} no Sync, comando=${!!plano.comando}, ${plano.grava.length} notas`);
   } catch (e) {
@@ -247,23 +456,65 @@ async function ciclo() {
 let timer = null;
 function agendar(ms) { clearTimeout(timer); timer = setTimeout(ciclo, ms); }
 
-const wss = new WebSocketServer({
-  host: "127.0.0.1", port: PORTA,
-  verifyClient: ({ origin }) => origin === ORIGEM,
+// HTTP para a página da nova aba (Quests), WebSocket para o service worker, na mesma porta e com a mesma
+// regra de origem. O navegador manda Origin em fetch entre origens; sem ela (curl, outro programa), recusa.
+function responder(res, status, corpo) {
+  res.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "access-control-allow-origin": ORIGEM,
+    "access-control-allow-methods": "GET, POST",
+    "access-control-allow-headers": "content-type",
+    "access-control-allow-private-network": "true",
+    vary: "origin",
+  });
+  res.end(corpo === undefined ? "" : JSON.stringify(corpo));
+}
+
+const servidor = http.createServer(async (req, res) => {
+  if (req.headers.origin !== ORIGEM) return responder(res, 403, { ok: false, motivo: "origem recusada" });
+  if (req.method === "OPTIONS") return responder(res, 204);
+  try {
+    if (req.method === "GET" && req.url === "/quests") return responder(res, 200, backlog());
+    if (req.method === "GET" && req.url === "/foco") return responder(res, 200, { foco: focoPublico() });
+    if (req.method === "GET" && req.url === "/youtube") return responder(res, 200, listaYoutube());
+    if (req.method === "POST" && req.url === "/acao") {
+      let texto = "";
+      for await (const parte of req) { texto += parte; if (texto.length > 20000) return responder(res, 413, { ok: false }); }
+      let corpo = null;
+      try { corpo = JSON.parse(texto); } catch {}
+      const a = lerAcao(corpo);
+      if (!a) return responder(res, 400, { ok: false, motivo: "ação inválida" });
+      console.log(`quests: ${a.acao} ${a.id}`);
+      return responder(res, 200, await acao(a));
+    }
+    responder(res, 404, { ok: false });
+  } catch (e) {
+    console.error("quests falhou:", e);
+    responder(res, 500, { ok: false, motivo: "erro no serviço" });
+  }
 });
-wss.on("listening", () => console.log(`ouvindo em ${PORTA}, extensão ${idExtensao}, vault ${VAULT}, perfil ${PERFIL}`));
+const wss = new WebSocketServer({ server: servidor, verifyClient: ({ origin }) => origin === ORIGEM });
+servidor.listen(PORTA, "127.0.0.1", () => console.log(`ouvindo em ${PORTA}, extensão ${idExtensao}, vault ${VAULT}, perfil ${PERFIL}`));
 wss.on("connection", (ws) => {
   conexao = ws;
+  versaoExtensao = null;
   console.log("extensão conectada");
+  ws.send(JSON.stringify({ tipo: "foco", foco: focoPublico() }));
   ws.on("close", () => { if (conexao === ws) { conexao = null; snap = null; } });
   ws.on("message", (d) => {
     const m = JSON.parse(d);
     if (m.tipo === "estado") {
+      const versao = m.versao ?? "anterior a 1.3.0";
+      if (versao !== versaoExtensao && versao !== manifesto.version) console.log(`extensão desatualizada no Brave (${versao}, atual ${manifesto.version}): recarregue em brave://extensions`);
+      versaoExtensao = versao;
       if (!rodando) agendar(1000); else pendente = true;
       snap = m;
     } else if (m.tipo === "link") {
       abrirPorLink(m).catch((e) => console.error("link falhou:", e));
-    } else if (m.tipo === "aplicado") {
+    } else if (m.tipo === "ativa") {
+      const id = idDoGrupo(m.grupo);
+      if (id) tocar(id);
+    } else if (m.tipo === "aplicado" || m.tipo === "resposta") {
       esperando.get(m.id)?.(m);
       esperando.delete(m.id);
     }

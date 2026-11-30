@@ -341,3 +341,178 @@
   content: "• ";
   color: var(--text-muted);
 }
+
+/* Teclado: o calendário é focável; o anel do cursor só aparece depois de usar o teclado */
+.cal-raiz:focus,
+.cal-raiz:focus-visible {
+  outline: none;
+}
+.cal-com-foco.cal-teclado .cal-cel-foco {
+  box-shadow: inset 0 0 0 2px var(--text-normal);
+}
+.cal-com-foco.cal-teclado .cal-foco {
+  box-shadow: inset 0 0 0 2px var(--text-normal);
+}
+.cal-com-foco.cal-teclado .dia-lista.cal-cel-foco {
+  box-shadow: 0 0 0 2px var(--text-normal);
+}
+
+/* Legenda dos atalhos */
+.cal-atalhos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.9rem;
+  margin-top: 0.5rem;
+  font-size: 0.72rem;
+  color: var(--text-faint);
+  transition: color 120ms;
+}
+.cal-com-foco .cal-atalhos {
+  color: var(--text-muted);
+}
+.cal-atalhos kbd,
+.cal-seletor-rodape kbd {
+  font-family: var(--font-interface);
+  font-size: 0.68rem;
+  padding: 0 4px;
+  border: 1px solid var(--background-modifier-border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--background-secondary);
+  color: var(--text-muted);
+}
+
+/* Seletor do botão direito: criar tarefa ou dar data a uma sem data */
+.cal-seletor,
+.cal-seletor-sub {
+  position: fixed;
+  z-index: var(--layer-menu, 1000);
+  width: 400px;
+  max-width: calc(100vw - 16px);
+  display: flex;
+  flex-direction: column;
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  box-shadow: var(--shadow-l);
+  overflow: hidden;
+  font-size: var(--font-ui-small);
+}
+.cal-seletor-cab {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px 6px;
+}
+.cal-seletor-data {
+  font-weight: 600;
+  color: var(--text-normal);
+}
+.cal-seletor-tipo {
+  display: inline-flex;
+}
+.cal-seletor-tipo button {
+  cursor: pointer;
+  margin: 0;
+  padding: 2px 8px;
+  font-size: 0.78rem;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  box-shadow: none;
+  border-radius: 0;
+}
+.cal-seletor-tipo button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+.cal-seletor-tipo button:last-child {
+  border-radius: 0 6px 6px 0;
+  border-left: none;
+}
+.cal-seletor-tipo button.cal-ativo {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+  border-color: var(--interactive-accent);
+}
+.cal-seletor input.cal-seletor-campo {
+  margin: 0 10px 8px;
+  width: auto;
+}
+.cal-seletor-lista {
+  max-height: 300px;
+  overflow-y: auto;
+  border-top: 1px solid var(--background-modifier-border);
+  padding: 4px;
+}
+.cal-seletor-secao {
+  padding: 6px 8px 2px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-faint);
+}
+.cal-seletor-op {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  color: var(--text-normal);
+}
+.cal-seletor-op.cal-seletor-criar {
+  display: block;
+}
+.cal-seletor-texto {
+  flex: 1;
+  min-width: 0;
+}
+/* Quantas subtarefas sem data; → ou o mouse abre o submenu */
+.cal-seletor-filhos {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+/* Pai cujo submenu está aberto, enquanto o foco está nas filhas */
+.cal-seletor-op.cal-seletor-aberto {
+  background: var(--background-modifier-hover);
+  box-shadow: inset 2px 0 0 var(--interactive-accent);
+}
+.cal-seletor-sub {
+  width: 320px;
+}
+.cal-seletor-sub .cal-seletor-lista {
+  border-top: none;
+}
+.cal-seletor-sub .cal-seletor-secao {
+  padding: 8px 12px 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cal-seletor-op.cal-ativo {
+  background: var(--background-modifier-hover);
+}
+.cal-seletor-criar strong {
+  font-weight: 600;
+}
+.cal-seletor-pai {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+.cal-seletor-vazio {
+  padding: 6px 8px;
+  color: var(--text-faint);
+}
+.cal-seletor-rodape {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  font-size: 0.7rem;
+  color: var(--text-faint);
+}

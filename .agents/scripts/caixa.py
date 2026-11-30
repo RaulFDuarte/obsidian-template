@@ -2,7 +2,9 @@
 """Mexe na estrutura da Caixa de Entrada para o flow-skill.sh (a parte determinística).
 
 begin     guarda as capturas no frontmatter, tira o template da tela e mostra "processando"
-finalize  limpa o que o agente deixou no frontmatter e mantém o template só quando ocioso
+loading   só mostra "processando" (skills que não consomem as capturas, como a revisão semanal)
+fase      <chave>: imprime a fase gravada no frontmatter (idle se ausente)
+finalize  limpa o que o agente deixou no frontmatter
 callout   <ok|fail> <texto>: grava o resultado persistente no topo da nota
 rodape    arruma a ordem da nota: status · conteúdo · Original
 """
@@ -11,11 +13,11 @@ import sys
 from datetime import datetime
 
 CAIXA = sys.argv[1]
-SECOES = {
-    "capturas_para_categorizar": "## 🗂️ Para categorizar",
-}
+# Quando ociosa, a Caixa é texto livre: tudo fora do status e do Original é captura.
+CHAVE = "capturas_para_categorizar"
+SECAO_ANTIGA = re.compile(r"^## 🗂️ Para categorizar[ \t]*\n?", re.M)
 MARCA_A, MARCA_B = "<!--flow-status-->", "<!--/flow-status-->"
-# Blocos dataviewjs de versões antigas (botão e OK); a interface agora é o plugin flow-inbox.
+# Blocos dataviewjs de versões antigas (botão e OK); a interface agora é a nota com o botão do plugin flow-inbox.
 BOTAO_RE = re.compile(r"```dataviewjs\n// flow-(?:botao|ok).*?```\n?", re.S)
 STATUS_RE = re.compile(rf"{MARCA_A}.*?{MARCA_B}\n?", re.S)
 ORIGINAL = re.compile(r"^> \[!note\]- Original.*\n(?:>.*\n?)*", re.M)
@@ -33,19 +35,9 @@ def gravar(fm, corpo):
     open(CAIXA, "w", encoding="utf-8").write(cab + corpo)
 
 
-def fase(fm):
-    m = re.search(r"^processar-inbox:\s*(\S+)", fm, re.M)
+def fase(fm, chave="processar-inbox"):
+    m = re.search(rf"^{re.escape(chave)}:\s*(\S+)", fm, re.M)
     return m.group(1) if m else "idle"
-
-
-def secao(corpo, titulo):
-    """(início, fim, conteúdo) da seção `## título` até o próximo `## ` ou o fim."""
-    m = re.search(rf"^{re.escape(titulo)}[ \t]*\n", corpo, re.M)
-    if not m:
-        return None
-    prox = re.search(r"^(## |```dataviewjs)", corpo[m.end():], re.M)
-    fim = m.end() + prox.start() if prox else len(corpo)
-    return m.start(), fim, corpo[m.end():fim].strip("\n")
 
 
 def tirar_chaves(fm):
@@ -84,36 +76,35 @@ def begin():
     fm, corpo = ler()
     fm = tirar_chaves(fm)
     if fase(fm) == "idle":
-        achados = {}
-        for chave, titulo in SECOES.items():
-            s = secao(corpo, titulo)
-            achados[chave] = s[2].strip() if s else ""
-        if not any(achados.values()):
+        st = STATUS_RE.search(corpo)
+        status = st.group(0) if st else ""
+        livre = BOTAO_RE.sub("", ORIGINAL.sub("", STATUS_RE.sub("", corpo)))
+        capturas = SECAO_ANTIGA.sub("", livre).strip()
+        if not capturas:
             gravar(fm, rodape(com_callout(corpo, "ok", "Caixa vazia, nada para processar.")))
             print("VAZIA")
             return
-        for chave, titulo in SECOES.items():
-            s = secao(corpo, titulo)
-            if s:
-                corpo = corpo[:s[0]] + corpo[s[1]:]
-            if achados[chave]:
-                bloco = "\n".join(("  " + l) if l else "" for l in achados[chave].splitlines())
-                fm += f"\n{chave}: |-\n{bloco}"
+        corpo = status
+        bloco = "\n".join(("  " + l) if l else "" for l in capturas.splitlines())
+        fm += f"\n{CHAVE}: |-\n{bloco}"
     corpo = com_callout(corpo, "loading", "Agente processando…\nPode levar cerca de 30 s. Não edite a nota até terminar.")
     gravar(fm.strip("\n"), rodape(corpo))
+
+
+def loading():
+    fm, corpo = ler()
+    corpo = com_callout(corpo, "loading", "Agente processando…\nPode levar cerca de 30 s. Não edite a nota até terminar.")
+    gravar(fm, rodape(corpo))
+
+
+def so_fase():
+    print(fase(ler()[0], sys.argv[3]))
 
 
 def finalize():
     fm, corpo = ler()
     fm = tirar_chaves(fm)
-    for titulo in SECOES.values():
-        s = secao(corpo, titulo)
-        if fase(fm) == "idle":
-            if not s:
-                corpo = corpo.rstrip("\n") + f"\n\n{titulo}\n"
-        elif s and not s[2].strip():
-            corpo = corpo[:s[0]] + corpo[s[1]:]
-    gravar(fm, rodape(corpo))
+    gravar(fm, rodape(SECAO_ANTIGA.sub("", corpo)))
 
 
 def callout():
@@ -126,4 +117,4 @@ def so_rodape():
     gravar(fm, rodape(corpo))
 
 
-{"begin": begin, "finalize": finalize, "callout": callout, "rodape": so_rodape}[sys.argv[2]]()
+{"begin": begin, "loading": loading, "fase": so_fase, "finalize": finalize, "callout": callout, "rodape": so_rodape}[sys.argv[2]]()

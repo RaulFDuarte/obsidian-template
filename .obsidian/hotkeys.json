@@ -144,8 +144,8 @@
   "editor:focus-bottom": [
     {
       "modifiers": [
-        "Alt",
-        "Mod"
+        "Mod",
+        "Shift"
       ],
       "key": "ArrowDown"
     }
@@ -153,8 +153,8 @@
   "editor:focus-right": [
     {
       "modifiers": [
-        "Alt",
-        "Mod"
+        "Mod",
+        "Shift"
       ],
       "key": "ArrowRight"
     }
@@ -162,8 +162,8 @@
   "editor:focus-left": [
     {
       "modifiers": [
-        "Alt",
-        "Mod"
+        "Mod",
+        "Shift"
       ],
       "key": "ArrowLeft"
     }
@@ -171,8 +171,8 @@
   "editor:focus-top": [
     {
       "modifiers": [
-        "Alt",
-        "Mod"
+        "Mod",
+        "Shift"
       ],
       "key": "ArrowUp"
     }

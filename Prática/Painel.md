@@ -12,11 +12,16 @@ const raizAnterior = window[RAIZ_ANTERIOR];
 if (raizAnterior && !raizAnterior.isConnected) dv.container.appendChild(raizAnterior);
 
 // ---------------------------------------------------------------------------
-// Calendário de tarefas (⏳ scheduled / 📅 due) do Projetos.md
+// Calendário de tarefas (⏳ scheduled / 📅 due) do Projetos.md e, só para consulta,
+// das concluídas arquivadas em Recursos/Histórico.md (botão "Arquivar concluídas")
 // - Visões: mês, semana e dia, só dias úteis (config em .agents/flow.config.json);
 //   tarefas de dias de folga aparecem no dia útil anterior
 // - Visão dia: lista com checkbox, tarefa pai e árvore de subtarefas; no dia de
-//   hoje inclui também as ⏳ atrasadas (sem 📅 vencido, que fica em ⚠️ Atrasadas)
+//   cada tarefa aparece uma vez só
+// - 📅 vencido e aberto, com ⏳ ausente ou passado: o ⏳ aparece em hoje, no topo
+//   e em vermelho (ao arrastar, grava o ⏳ novo no arquivo)
+// - ⏳ passado, 📅 ausente ou ainda no prazo, aberta: fica no dia do ⏳ e ganha
+//   uma cópia laranja em hoje
 // - Folga: dias de 📅 menos ⏳; negativo = atrasada em relação ao prazo
 // - Drag & drop: move a data do item arrastado, editando a linha no arquivo,
 //   e define a posição dele no dia (ordem salva em .ordem-do-dia.json via 🆔)
@@ -27,10 +32,18 @@ if (raizAnterior && !raizAnterior.isConnected) dv.container.appendChild(raizAnte
 //   em dias úteis (na visão dia, reordena em lote). A seleção sobrevive à troca
 //   de mês/semana/dia.
 // - Duplo clique: abre a tarefa na origem (Ctrl = nova aba)
-// - Botão direito: abre o modal "Edit task" do plugin Tasks
+// - Botão direito numa tarefa: abre o modal "Edit task" do plugin Tasks
+// - Botão direito no espaço vazio de um dia (ou N / Enter no dia): seletor para
+//   criar uma tarefa nesse dia (vai para "Sem Categoria" do Projetos) ou dar
+//   data a uma das tarefas sem ⏳ nem 📅. Tab alterna ⏳ (padrão) / 📅. Só as
+//   de topo aparecem; as subtarefas abrem num submenu (→ ou mouse por cima).
+// - Teclado (com o calendário em foco; legenda no rodapé): setas movem o cursor
+//   entre dias e tarefas, Alt+setas movem a tarefa, e atalhos de uma tecla.
+//   O anel do cursor só aparece depois de usar o teclado.
 // ---------------------------------------------------------------------------
 
 const SOURCE_PAGE = 'Prática/Projetos.md';
+const HISTORICO = 'Recursos/Histórico.md';
 const ARQ_ORDEM = 'Prática/.ordem-do-dia.json';
 const ARQ_CONFIG = '.agents/flow.config.json';
 const EMOJI = { scheduled: '⏳', due: '📅' };
@@ -120,6 +133,8 @@ const estado = window[stateKey];
 // Seleção múltipla: chaveItem -> texto da linha (sem 🆔) para detectar mudanças.
 // Vive em `window`, então sobrevive à navegação e aos re-renders.
 estado.selecao ??= new Map();
+// Cursor do teclado: dia ('YYYY-MM-DD') e, opcionalmente, a tarefa (chaveItem) nele.
+estado.cursor ??= { dia: chaveHoje, item: null };
 
 function avisar(msg) {
     if (typeof Notice !== 'undefined') new Notice(msg);
@@ -128,13 +143,17 @@ function avisar(msg) {
 
 if (avisarInicial) avisar(avisarInicial);
 
+// [[caminho/Nota#seção|alias]] -> alias; sem alias, só o nome do arquivo.
+const tituloLink = (_, alvo, alias) => alias ?? (alvo.split('#')[0].split('/').pop().replace(/\.md$/, '') || alvo.replace(/^#/, ''));
 const limpar = (texto) => texto.split('\n')[0]
+    .replace(/!?\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/gu, tituloLink)
     .replace(/🆔\s*[\w-]+/gu, '')
     .replace(/[⏳📅🛫➕✅❌]\s*\d{4}-\d{2}-\d{2}/gu, '')
     .replace(/[🔺⏫🔼🔽⏬]/gu, '')
     .replace(/\s+/g, ' ')
     .trim();
 // Título da tarefa pai, sem tags (como breadcrumb).
+const pesoPrioridade = (p) => (p ? PRIORIDADES.indexOf(p) : 2.5);
 const limparPai = (texto) => limpar(texto).replace(/#[\w/-]+/gu, '').replace(/\s+/g, ' ').trim();
 
 // --- Coleta das tarefas -----------------------------------------------------
@@ -142,11 +161,16 @@ const page = dv.page(SOURCE_PAGE);
 if (!page) dv.paragraph(`⚠️ Não encontrei o arquivo \`${SOURCE_PAGE}\`.`);
 
 const todas = page ? page.file.tasks.array() : [];
-const tarefaPorLinha = new Map(todas.map((t) => [t.line, t]));
+const arquivadas = dv.page(HISTORICO)?.file.tasks.array() ?? [];
+// Identidade de uma tarefa no calendário: a linha no Projetos, ou `h<linha>` no Histórico
+// (os dois arquivos repetem números de linha).
+const ref = (t) => (t.path === HISTORICO ? `h${t.line}` : t.line);
+const paiDe = (t) => (t.parent !== undefined && t.parent !== null ? tarefaPorLinha.get(ref({ path: t.path, line: t.parent })) : null);
+let tarefaPorLinha = new Map([...todas, ...arquivadas].map((t) => [ref(t), t]));
 let porDia = {}; // 'YYYY-MM-DD' -> [tarefa]
 
-function registrar(task, tipo, chave, folga, prazo) {
-    const pai = task.parent !== undefined && task.parent !== null ? tarefaPorLinha.get(task.parent) : null;
+function registrar(task, tipo, chave, folga, prazo, extra = {}) {
+    const pai = paiDe(task);
     (porDia[chave] ??= []).push({
         texto: limpar(task.text),
         bruto: task.text.split('\n')[0].trim(),
@@ -158,17 +182,46 @@ function registrar(task, tipo, chave, folga, prazo) {
         cancelada: task.status === '-',
         path: task.path,
         line: task.line,
+        ...extra,
     });
 }
 
-for (const task of todas) {
+for (const task of [...todas, ...arquivadas]) {
     const agendada = task.scheduled ? task.scheduled.toFormat('yyyy-MM-dd') : null;
     const prazo = task.due ? task.due.toFormat('yyyy-MM-dd') : null;
     // Folga só existe quando a tarefa tem as duas datas.
     const folga = agendada && prazo ? diferencaDias(agendada, prazo) : null;
-    if (agendada) registrar(task, 'scheduled', agendada, folga, prazo);
+    const aberta = !(task.completed || task.status === 'x' || task.status === '-');
+    if (aberta && prazo && prazo < chaveHoje && (!agendada || agendada < chaveHoje)) {
+        // Vencida: o ⏳ conta como hoje; `chaveArquivo` guarda o ⏳ real (ou null).
+        registrar(task, 'scheduled', chaveHoje, diferencaDias(chaveHoje, prazo), prazo,
+            { vencida: true, chaveArquivo: agendada });
+    } else if (agendada) {
+        registrar(task, 'scheduled', agendada, folga, prazo);
+        // (📅 vencido já caiu no caso anterior.)
+        if (aberta && agendada < chaveHoje) {
+            registrar(task, 'scheduled', chaveHoje, null, prazo, { espelho: true, chaveArquivo: agendada });
+        }
+    }
     if (prazo) registrar(task, 'due', prazo, folga, prazo);
 }
+
+// Tarefas abertas sem ⏳ nem 📅 (as que o seletor do botão direito oferece).
+const semData = todas
+    .filter((t) => !t.scheduled && !t.due && !(t.completed || t.status === 'x' || t.status === '-'))
+    .map((t) => {
+        const pai = paiDe(t);
+        return {
+            texto: limpar(t.text),
+            bruto: t.text.split('\n')[0].trim(),
+            pai: pai ? limparPai(pai.text) : '',
+            prioridade: PRIORIDADES.find((p) => t.text.includes(p)) || '',
+            path: t.path,
+            line: t.line,
+            paiLinha: pai ? pai.line : null,
+        };
+    })
+    .sort((a, b) => pesoPrioridade(a.prioridade) - pesoPrioridade(b.prioridade) || a.line - b.line);
 
 // --- Ordem manual por dia ---------------------------------------------------
 // Arquivo { 'YYYY-MM-DD': [id, ...] } com a ordem definida arrastando as tarefas.
@@ -204,21 +257,20 @@ const gerarId = () => Math.random().toString(36).slice(2, 8);
 
 // Ordem dentro do dia: abertas antes de concluídas/canceladas, depois a ordem
 // manual; quem não está na ordem manual vai depois, por prazo e prioridade.
-const pesoPrioridade = (p) => (p ? PRIORIDADES.indexOf(p) : 2.5);
 const finalizada = (t) => (t.concluida || t.cancelada ? 1 : 0);
 function ordenar(lista, chaveCelula) {
     const posicoes = new Map((ordemPorDia[chaveCelula] || []).map((id, i) => [id, i]));
     const posicao = (t) => (t.id && posicoes.has(t.id) ? posicoes.get(t.id) : 1e9);
     return lista.sort((a, b) =>
         finalizada(a) - finalizada(b)
+        || (b.vencida ? 1 : 0) - (a.vencida ? 1 : 0)
         || posicao(a) - posicao(b)
         || (a.tipo === b.tipo ? 0 : a.tipo === 'due' ? -1 : 1)
         || pesoPrioridade(a.prioridade) - pesoPrioridade(b.prioridade));
 }
 
 // Tarefas da célula; o dia útil também recebe as dos dias de folga que o seguem.
-// Na visão dia, o dia de hoje recebe ainda as ⏳ atrasadas e abertas, e cada
-// tarefa aparece uma vez só (⏳ e 📅 no mesmo dia viram um item).
+// Na visão dia, cada tarefa aparece uma vez só (⏳ e 📅 no mesmo dia viram um item).
 function tarefasDoDia(dia) {
     const celula = chaveDe(dia);
     const lista = (porDia[celula] || []).map((t) => ({ ...t, celula }));
@@ -229,22 +281,20 @@ function tarefasDoDia(dia) {
     }
     if (estado.visao !== 'dia') return ordenar(lista, celula);
 
-    if (celula === chaveHoje) {
-        for (const [chave, itens] of Object.entries(porDia)) {
-            if (chave >= chaveHoje) continue;
-            for (const t of itens) {
-                const vencida = t.prazo && t.prazo < chaveHoje;
-                if (t.tipo === 'scheduled' && !finalizada(t) && !vencida) {
-                    lista.push({ ...t, celula, atrasada: true });
-                }
-            }
-        }
-    }
     const vistas = new Set();
-    return ordenar(lista, celula).filter((t) => !vistas.has(t.line) && vistas.add(t.line));
+    return ordenar(lista, celula).filter((t) => !vistas.has(ref(t)) && vistas.add(ref(t)));
 }
 
-const chaveItem = (t) => `${t.line}:${t.tipo}`;
+// Data que está escrita no arquivo (a das vencidas difere da exibida; null = sem ⏳).
+const dataNoArquivo = (t) => (t.chaveArquivo !== undefined ? t.chaveArquivo : t.chave);
+const temData = (linha, t) => (dataNoArquivo(t) === null
+    ? !linha.includes(EMOJI[t.tipo])
+    : linha.includes(`${EMOJI[t.tipo]} ${dataNoArquivo(t)}`));
+const trocarData = (linha, t, nova) => (dataNoArquivo(t) === null
+    ? `${linha.trimEnd()} ${EMOJI[t.tipo]} ${nova}`
+    : linha.replace(`${EMOJI[t.tipo]} ${dataNoArquivo(t)}`, `${EMOJI[t.tipo]} ${nova}`));
+
+const chaveItem = (t) => `${ref(t)}:${t.tipo}${t.espelho ? ':hoje' : ''}`;
 // Cópia serializável para o drag & drop.
 const paraArraste = (t) => JSON.stringify(t);
 
@@ -262,8 +312,8 @@ function reindexar() {
     for (const lista of Object.values(porDia)) {
         for (const t of lista) {
             itensPorChave.set(chaveItem(t), t);
-            if (!itensPorLinha.has(t.line)) itensPorLinha.set(t.line, []);
-            itensPorLinha.get(t.line).push(t);
+            if (!itensPorLinha.has(ref(t))) itensPorLinha.set(ref(t), []);
+            itensPorLinha.get(ref(t)).push(t);
         }
     }
 }
@@ -282,11 +332,12 @@ function aplicarLocal(mudados, novosIds) {
     }
     const linhas = new Set();
     for (const m of mudados) {
-        const emoji = EMOJI[m.tipo];
         const itens = itensPorLinha.get(m.line) || [];
-        for (const t of itens) t.bruto = t.bruto.replace(`${emoji} ${m.chave}`, `${emoji} ${m.novaData}`);
-        const orig = itens.find((t) => t.tipo === m.tipo);
+        for (const t of itens) t.bruto = trocarData(t.bruto, m, m.novaData);
+        const orig = itens.find((t) => t.tipo === m.tipo && !t.espelho);
         if (!orig) continue;
+        delete orig.vencida;
+        delete orig.chaveArquivo;
         const lista = porDia[orig.chave];
         const i = lista ? lista.indexOf(orig) : -1;
         if (i >= 0) lista.splice(i, 1);
@@ -295,6 +346,12 @@ function aplicarLocal(mudados, novosIds) {
         linhas.add(m.line);
     }
     for (const line of linhas) {
+        // A cópia de hoje some; a reexecução do bloco a recria se ainda valer.
+        for (const t of itensPorLinha.get(line).filter((x) => x.espelho)) {
+            const lista = porDia[t.chave];
+            if (lista?.includes(t)) lista.splice(lista.indexOf(t), 1);
+        }
+        itensPorLinha.set(line, itensPorLinha.get(line).filter((x) => !x.espelho));
         const itens = itensPorLinha.get(line);
         const ag = itens.find((t) => t.tipo === 'scheduled')?.chave;
         const pr = itens.find((t) => t.tipo === 'due')?.chave || null;
@@ -360,6 +417,7 @@ async function editarLinha(path, line, bruto, transformar) {
 
 // Conclui/reabre pelo plugin Tasks (respeita recorrência e ✅).
 async function alternarConclusao(path, line, bruto) {
+    if (path === HISTORICO) { avisar('🗄️ Tarefa arquivada: para reabrir, mova-a de volta ao Projetos.'); return; }
     const api = apiTasks();
     if (!api?.executeToggleTaskDoneCommand) { avisar('⚠️ Plugin Tasks indisponível.'); return; }
     const novo = await editarLinha(path, line, bruto, (linha) => api.executeToggleTaskDoneCommand(linha, path));
@@ -415,6 +473,280 @@ async function abrirNaOrigem(e, path, line) {
     await leaf.openFile(arquivo, { active: true, eState: { line } });
 }
 
+// --- Dar data / criar tarefa (seletor do botão direito) ----------------------
+// Item novo no estado local (o Dataview só reexecuta o bloco segundos depois).
+function registrarLocal(path, line, bruto, tipo, chave, pai = '') {
+    const parent = tarefaPorLinha.get(line)?.parent ?? null;
+    registrar({ text: bruto, parent, completed: false, status: ' ', path, line }, tipo, chave, null,
+        tipo === 'due' ? chave : null);
+    if (pai) for (const t of porDia[chave]) if (t.line === line) t.pai = pai;
+    reindexar();
+    estado.cursor = { dia: chaveDe(diaUtil(deChave(chave))), item: `${line}:${tipo}` };
+    if (!visivel(estado.cursor.dia)) estado.ref = estado.cursor.dia;
+    render();
+    avisar(`${EMOJI[tipo]} ${chave} · ${limpar(bruto)}`);
+}
+
+// Grava ⏳/📅 numa tarefa que não tinha data.
+async function definirData(item, tipo, chave) {
+    const novo = await editarLinha(item.path, item.line, item.bruto, (l) => `${l.trimEnd()} ${EMOJI[tipo]} ${chave}`);
+    if (!novo) return;
+    semData.splice(semData.indexOf(item), 1);
+    registrarLocal(item.path, item.line, corpo(novo), tipo, chave, item.pai);
+}
+
+// Cria a tarefa no fim da seção "Sem Categoria" do Projetos (ou no fim do arquivo).
+async function criarTarefa(texto, tipo, chave, comDetalhes) {
+    const arquivo = app.vault.getAbstractFileByPath(SOURCE_PAGE);
+    if (!arquivo) { avisar('⚠️ Arquivo das tarefas não encontrado.'); return; }
+    const linha = `- [ ] ${texto.replace(/\s+/g, ' ').trim()} ${EMOJI[tipo]} ${chave}`;
+    let idx = 0;
+    await app.vault.process(arquivo, (conteudo) => {
+        const linhas = conteudo.split('\n');
+        const secao = linhas.findIndex((l) => /^#{1,6}\s.*Sem Categoria/i.test(l));
+        if (secao < 0) {
+            idx = linhas.length;
+            while (idx > 0 && linhas[idx - 1].trim() === '') idx--;
+        } else {
+            let fim = secao + 1;
+            while (fim < linhas.length && !/^(#{1,6}\s|---\s*$)/.test(linhas[fim])) fim++;
+            idx = fim;
+            while (idx - 1 > secao && linhas[idx - 1].trim() === '') idx--;
+        }
+        linhas.splice(idx, 0, linha);
+        return linhas.join('\n');
+    });
+    // As linhas de baixo desceram uma posição: corrige o estado local e a seleção.
+    const desloca = (l) => (l >= idx ? l + 1 : l);
+    for (const lista of Object.values(porDia)) for (const t of lista) t.line = desloca(t.line);
+    for (const t of semData) {
+        t.line = desloca(t.line);
+        if (t.paiLinha !== null) t.paiLinha = desloca(t.paiLinha);
+    }
+    tarefaPorLinha = new Map([...tarefaPorLinha].map(([l, t]) => [desloca(l), t]));
+    estado.selecao = new Map([...estado.selecao].map(([k, v]) => {
+        const [l, ...resto] = k.split(':'); // `h<linha>` é do Histórico, que não muda
+        return [[/^\d+$/.test(l) ? desloca(Number(l)) : l, ...resto].join(':'), v];
+    }));
+    registrarLocal(SOURCE_PAGE, idx, corpo(linha), tipo, chave);
+    if (comDetalhes) await editarTarefa(SOURCE_PAGE, idx, corpo(linha));
+}
+
+const normalizar = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const mesCurto = (d) => nomesMeses[d.getMonth()].slice(0, 3);
+const rotuloData = (chave) => {
+    const d = deChave(chave);
+    const rel = chave === chaveHoje ? 'hoje, ' : chave === chaveDe(somarDias(hoje, 1)) ? 'amanhã, ' : '';
+    return `${rel}${nomesDias[d.getDay()].toLowerCase()} ${d.getDate()} ${mesCurto(d)}`;
+};
+
+// Seletor: um campo só. Texto digitado vira "Criar" (primeira opção) e também
+// filtra as tarefas sem data. Subtarefas ficam num submenu da tarefa pai (→ ou
+// mouse por cima abre; ← ou Esc volta). Fica no <body> para sobreviver à
+// reexecução do bloco.
+function abrirSeletor(chave, pos) {
+    window.__calSeletor?.fechar(false);
+    let tipo = 'scheduled';
+    // Uma coluna por nível: a lista principal e os submenus abertos.
+    // { opcoes, ativo, lista (container das linhas), caixa (elemento posicionado) }
+    let niveis = [];
+    let foco = 0; // nível em que as setas e o Enter agem
+
+    const el = document.body.createDiv({ cls: 'cal-seletor' });
+    const cab = el.createDiv({ cls: 'cal-seletor-cab' });
+    const rotulo = cab.createSpan({ cls: 'cal-seletor-data' });
+    const grupo = cab.createDiv({ cls: 'cal-seletor-tipo' });
+    const botoesTipo = {};
+    for (const [t, texto] of [['scheduled', '⏳ Agendar'], ['due', '📅 Prazo']]) {
+        const b = grupo.createEl('button', { text: texto });
+        b.tabIndex = -1;
+        b.addEventListener('mousedown', (e) => e.preventDefault()); // mantém o foco no campo
+        b.addEventListener('click', () => { tipo = t; desenharTipo(); });
+        botoesTipo[t] = b;
+    }
+    const campo = el.createEl('input', {
+        type: 'text', cls: 'cal-seletor-campo',
+        attr: { placeholder: 'Nova tarefa, ou buscar nas sem data…', spellcheck: 'false' },
+    });
+    const lista = el.createDiv({ cls: 'cal-seletor-lista' });
+    const rodape = el.createDiv({ cls: 'cal-seletor-rodape' });
+    for (const [k, txt] of [['↑↓', 'escolher'], ['→', 'subtarefas'], ['Enter', 'aplicar'], ['⇧Enter', 'criar e editar'], ['Tab', '⏳/📅'], ['Esc', 'fechar']]) {
+        const s = rodape.createSpan();
+        s.createEl('kbd', { text: k });
+        s.appendText(` ${txt}`);
+    }
+
+    const filhosDe = (t) => semData.filter((x) => x.paiLinha === t.line);
+
+    function desenharTipo() {
+        rotulo.setText(`${EMOJI[tipo]} ${rotuloData(chave)}`);
+        for (const [t, b] of Object.entries(botoesTipo)) b.classList.toggle('cal-ativo', t === tipo);
+    }
+
+    function marcarAtivo(n, rolar) {
+        const nv = niveis[n];
+        const ops = nv.lista.querySelectorAll(':scope > .cal-seletor-op');
+        ops.forEach((o, i) => {
+            o.classList.toggle('cal-ativo', i === nv.ativo);
+            // Pai com o submenu aberto fica marcado enquanto se navega nas filhas.
+            o.classList.toggle('cal-seletor-aberto', i === nv.ativo && niveis.length > n + 1);
+        });
+        if (rolar) ops[nv.ativo]?.scrollIntoView({ block: 'nearest' });
+    }
+
+    // Fecha os submenus abaixo do nível `n`.
+    function fecharAbaixo(n) {
+        for (const nv of niveis.splice(n + 1)) nv.caixa.remove();
+        foco = Math.min(foco, n);
+        marcarAtivo(n, false);
+    }
+
+    // Desenha as linhas de um nível a partir do índice `base` das opções dele.
+    // `mostrarPai(t)`: o pai não está visível ali, então o nome dele aparece embaixo.
+    function desenharLinhas(container, opcoes, n, mostrarPai, base = 0) {
+        opcoes.forEach((o, j) => {
+            const i = base + j;
+            const op = container.createDiv({ cls: 'cal-seletor-op' });
+            if (o.criar) {
+                op.addClass('cal-seletor-criar');
+                op.createSpan({ text: '➕ Criar ' });
+                op.createEl('strong', { text: o.criar });
+            } else {
+                const txt = op.createDiv({ cls: 'cal-seletor-texto' });
+                txt.createDiv({ text: `${o.prioridade ? o.prioridade + ' ' : ''}${o.texto}` });
+                if (mostrarPai(o) && o.pai) txt.createDiv({ cls: 'cal-seletor-pai', text: o.pai });
+                const qtd = filhosDe(o).length;
+                if (qtd) {
+                    op.addClass('cal-seletor-tem-filhos');
+                    op.createSpan({ cls: 'cal-seletor-filhos', text: `${qtd} subtarefa${qtd > 1 ? 's' : ''} ›` });
+                }
+            }
+            op.addEventListener('mousemove', () => {
+                const nv = niveis[n];
+                if (!nv || (nv.ativo === i && foco === n)) return;
+                nv.ativo = i;
+                foco = n;
+                if (niveis[n + 1]?.pai !== o) {
+                    fecharAbaixo(n);
+                    if (!o.criar && filhosDe(o).length) abrirSub(n, false);
+                }
+                marcarAtivo(n, false);
+            });
+            op.addEventListener('mousedown', (e) => e.preventDefault());
+            op.addEventListener('click', (e) => { niveis[n].ativo = i; foco = n; aplicar(e.shiftKey); });
+        });
+    }
+
+    // Abre ao lado da opção ativa do nível `n` o submenu com as filhas dela.
+    function abrirSub(n, peloTeclado) {
+        const nv = niveis[n];
+        const pai = nv.opcoes[nv.ativo];
+        const filhos = pai && !pai.criar ? filhosDe(pai) : [];
+        if (!filhos.length) return false;
+        fecharAbaixo(n);
+        const caixa = document.body.createDiv({ cls: 'cal-seletor-sub' });
+        caixa.createDiv({ cls: 'cal-seletor-secao', text: `${pai.texto} · ${filhos.length}` });
+        const sub = caixa.createDiv({ cls: 'cal-seletor-lista' });
+        niveis.push({ opcoes: filhos, ativo: peloTeclado ? 0 : -1, lista: sub, caixa, pai });
+        desenharLinhas(sub, filhos, n + 1, () => false);
+        // À direita da coluna atual (ou à esquerda, se não couber), alinhado à linha do pai.
+        const linha = nv.lista.querySelectorAll(':scope > .cal-seletor-op')[nv.ativo].getBoundingClientRect();
+        const col = (n === 0 ? el : nv.caixa).getBoundingClientRect();
+        const w = caixa.offsetWidth, h = caixa.offsetHeight, m = 8;
+        const x = col.right + w + m <= innerWidth ? col.right - 2 : Math.max(m, col.left - w + 2);
+        caixa.style.left = `${x}px`;
+        caixa.style.top = `${Math.max(m, Math.min(linha.top - 30, innerHeight - h - m))}px`;
+        if (peloTeclado) foco = n + 1;
+        marcarAtivo(n, false);
+        marcarAtivo(n + 1, true);
+        return true;
+    }
+
+    function filtrar() {
+        for (const nv of niveis.slice(1)) nv.caixa.remove();
+        const q = campo.value.trim();
+        const termos = normalizar(q).split(/\s+/).filter(Boolean);
+        const naLista = new Set(semData.map((t) => t.line));
+        let mostradas;
+        if (!termos.length) {
+            // Só as de topo (o pai tem data ou não existe); as filhas ficam no submenu.
+            mostradas = semData.filter((t) => !naLista.has(t.paiLinha));
+        } else {
+            const achadas = semData.filter((t) => termos.every((w) => normalizar(`${t.texto} ${t.pai}`).includes(w)));
+            const linhas = new Set(achadas.map((t) => t.line));
+            // Filha cujo pai também casou é alcançada pelo submenu dele.
+            mostradas = achadas.filter((t) => !linhas.has(t.paiLinha));
+        }
+        const visiveis = new Set(mostradas.map((t) => t.line));
+        const opcoes = [...(q ? [{ criar: q }] : []), ...mostradas];
+        niveis = [{ opcoes, ativo: 0, lista, caixa: el }];
+        foco = 0;
+        lista.empty();
+        if (q) desenharLinhas(lista, opcoes.slice(0, 1), 0, () => false);
+        if (mostradas.length) {
+            lista.createDiv({ cls: 'cal-seletor-secao', text: `Sem data · ${semData.length}` });
+            desenharLinhas(lista, mostradas, 0, (t) => !visiveis.has(t.paiLinha), q ? 1 : 0);
+        } else {
+            lista.createDiv({ cls: 'cal-seletor-vazio', text: q ? 'Nenhuma tarefa sem data com esse texto' : 'Nenhuma tarefa sem data' });
+        }
+        marcarAtivo(0, true);
+    }
+
+    function aplicar(comDetalhes) {
+        const nv = niveis[foco];
+        const o = nv?.opcoes[nv.ativo];
+        if (!o) return;
+        fechar();
+        if (o.criar) criarTarefa(o.criar, tipo, chave, comDetalhes);
+        else definirData(o, tipo, chave);
+    }
+
+    function fechar(devolverFoco = true) {
+        document.removeEventListener('mousedown', foraDele, true);
+        for (const nv of niveis.slice(1)) nv.caixa.remove();
+        el.remove();
+        if (window.__calSeletor === api) window.__calSeletor = null;
+        if (devolverFoco) window.__calAtual?.focar();
+    }
+    const foraDele = (e) => { if (!e.target.closest?.('.cal-seletor, .cal-seletor-sub')) fechar(false); };
+    const api = { fechar };
+    window.__calSeletor = api;
+
+    campo.addEventListener('input', filtrar);
+    campo.addEventListener('keydown', (e) => {
+        const nv = niveis[foco];
+        const n = nv.opcoes.length;
+        const noFim = campo.selectionStart === campo.value.length;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            if (n) {
+                const passo = e.key === 'ArrowDown' ? 1 : -1;
+                nv.ativo = nv.ativo < 0 ? (passo > 0 ? 0 : n - 1) : (nv.ativo + passo + n) % n;
+                fecharAbaixo(foco);
+                marcarAtivo(foco, true);
+            }
+        } else if (e.key === 'ArrowRight' && (foco > 0 || noFim)) {
+            if (!abrirSub(foco, true)) return;
+        } else if ((e.key === 'ArrowLeft' || e.key === 'Escape') && foco > 0) {
+            foco--;
+            fecharAbaixo(foco);
+        } else if (e.key === 'Enter') aplicar(e.shiftKey);
+        else if (e.key === 'Tab') { tipo = tipo === 'scheduled' ? 'due' : 'scheduled'; desenharTipo(); }
+        else if (e.key === 'Escape') fechar();
+        else return;
+        e.preventDefault();
+        e.stopPropagation();
+    });
+    document.addEventListener('mousedown', foraDele, true);
+
+    desenharTipo();
+    filtrar();
+    // Posiciona no ponto pedido sem sair da janela.
+    const w = el.offsetWidth, h = el.offsetHeight, m = 8;
+    el.style.left = `${Math.max(m, Math.min(pos.x, innerWidth - w - m))}px`;
+    el.style.top = `${pos.y + h + m > innerHeight ? Math.max(m, pos.y - h) : pos.y}px`;
+    campo.focus();
+}
+
 // Solta `arrastado` na célula `destino`. Se ele faz parte da seleção, todo o lote
 // vai junto, mantendo o deslocamento relativo em dias úteis: o arrastado vai para
 // `destino` e os demais andam o mesmo número de dias úteis.
@@ -435,7 +767,7 @@ async function soltar(arrastado, destino, dia, posicionar) {
     const prazos = mudados.filter((t) => t.tipo === 'due');
     if (prazos.length && !confirm(prazos.length === 1
         ? `📅 é prazo fixo.\nMover "${prazos[0].texto}" de ${prazos[0].chave} para ${prazos[0].novaData}?`
-        : `📅 ${prazos.length} prazos fixos serão movidos junto com a seleção.\nContinuar?`)) return;
+        : `📅 ${prazos.length} prazos fixos serão movidos junto com a seleção.\nContinuar?`)) return false;
 
     // Bloco que entra na célula de destino, na ordem em que aparece na tela.
     const ordemDom = new Map([...raiz.querySelectorAll('[data-item]')].map((el, i) => [el.dataset.item, i]));
@@ -482,7 +814,7 @@ async function soltar(arrastado, destino, dia, posicionar) {
     const editando = app.vault.process(arquivo, (conteudo) => {
         const linhas = conteudo.split('\n');
         // Só edita se cada linha ainda contém a data esperada (evita editar a linha errada).
-        const confere = (t) => linhas[t.line] && linhas[t.line].includes(`${EMOJI[t.tipo]} ${t.chave}`);
+        const confere = (t) => linhas[t.line] !== undefined && temData(linhas[t.line], t);
         for (const { item } of Object.values(novosIds)) if (!confere(item)) ok = false;
         for (const t of mudados) if (!confere(t)) ok = false;
         if (!ok) return conteudo;
@@ -491,11 +823,8 @@ async function soltar(arrastado, destino, dia, posicionar) {
             linhas[line] = `${linhas[line].trimEnd()} 🆔 ${id}`;
         }
         // Reordenar dentro do dia útil não muda a data de tarefas dos dias de folga,
-        // nem reordenar ⏳ atrasadas dentro de hoje.
-        for (const t of mudados) {
-            const emoji = EMOJI[t.tipo];
-            linhas[t.line] = linhas[t.line].replace(`${emoji} ${t.chave}`, `${emoji} ${t.novaData}`);
-        }
+        // nem reordenar as cópias de hoje.
+        for (const t of mudados) linhas[t.line] = trocarData(linhas[t.line], t, t.novaData);
         return linhas.join('\n');
     });
     await Promise.all([salvando, editando]);
@@ -511,6 +840,19 @@ async function soltar(arrastado, destino, dia, posicionar) {
 
 // --- Renderização -----------------------------------------------------------
 const raiz = createDiv({ cls: 'cal-raiz' }); // solta; entra no container logo antes do primeiro render()
+// Focável: com o foco aqui, valem os atalhos de teclado. `estado.focado` lembra o
+// foco entre reexecuções do bloco (cada mudança no vault recria o calendário).
+raiz.tabIndex = 0;
+const focarRaiz = () => { if (raiz.isConnected && !window.__calSeletor) raiz.focus({ preventScroll: true }); };
+window.__calAtual = { focar: focarRaiz };
+const atualizarModo = () => raiz.classList.toggle('cal-teclado', !!estado.teclado);
+atualizarModo();
+raiz.addEventListener('focusin', () => { estado.focado = true; raiz.addClass('cal-com-foco'); });
+raiz.addEventListener('focusout', (e) => {
+    if (raiz.contains(e.relatedTarget)) return;
+    raiz.removeClass('cal-com-foco');
+    if (e.relatedTarget) estado.focado = false; // foi para outro lugar (não só saiu da janela)
+});
 let infoSel = null; // contador e botão "Limpar" do cabeçalho (criados em render)
 let btnLimpar = null;
 
@@ -526,15 +868,30 @@ function atualizarSelecao() {
 function botao(pai, texto, aoClicar, ativo = false) {
     const b = pai.createEl('button', { text: texto });
     if (ativo) b.addClass('cal-ativo');
-    b.onclick = aoClicar;
+    b.tabIndex = -1; // o teclado usa os atalhos; Tab entra direto no calendário
+    // O render recria o botão: devolve o foco ao calendário para os atalhos seguirem valendo.
+    b.onclick = (e) => { aoClicar(e); focarRaiz(); };
     return b;
 }
 
+// O cursor anda junto com o período (mesmo dia do mês, da semana ou próximo dia útil).
 function navegar(direcao) {
     const ref = deChave(estado.ref);
-    if (estado.visao === 'mes') estado.ref = chaveDe(new Date(ref.getFullYear(), ref.getMonth() + direcao, 1));
-    else if (estado.visao === 'semana') estado.ref = chaveDe(somarDias(inicioSemana(ref), 7 * direcao));
-    else estado.ref = chaveDe(proximoDiaUtil(diaUtil(ref), direcao));
+    const c = deChave(estado.cursor.dia);
+    if (estado.visao === 'mes') {
+        estado.ref = chaveDe(new Date(ref.getFullYear(), ref.getMonth() + direcao, 1));
+        const ultimo = new Date(c.getFullYear(), c.getMonth() + direcao + 1, 0);
+        let d = new Date(ultimo.getFullYear(), ultimo.getMonth(), Math.min(c.getDate(), ultimo.getDate()));
+        d = diaUtil(d);
+        if (d.getMonth() !== ultimo.getMonth()) d = proximoDiaUtil(d, 1);
+        estado.cursor = { dia: chaveDe(d), item: null };
+    } else if (estado.visao === 'semana') {
+        estado.ref = chaveDe(somarDias(inicioSemana(ref), 7 * direcao));
+        estado.cursor = { dia: chaveDe(somarDias(c, 7 * direcao)), item: null };
+    } else {
+        estado.ref = chaveDe(proximoDiaUtil(diaUtil(ref), direcao));
+        estado.cursor = { dia: estado.ref, item: null };
+    }
     render();
 }
 
@@ -580,7 +937,8 @@ function diasVisiveis(ref) {
     const primeiro = new Date(ref.getFullYear(), ref.getMonth(), 1);
     const ultimo = new Date(ref.getFullYear(), ref.getMonth() + 1, 0);
     const dias = [];
-    for (let d = inicioSemana(primeiro); d <= ultimo; d = somarDias(d, 1)) {
+    const fim = somarDias(inicioSemana(ultimo), 6);
+    for (let d = inicioSemana(primeiro); d <= fim; d = somarDias(d, 1)) {
         if (!ehFolga(d)) dias.push(d);
     }
     return dias;
@@ -591,6 +949,7 @@ function ligarEventos(el, t) {
     el.addEventListener('dblclick', (e) => abrirNaOrigem(e, t.path, t.line));
     el.addEventListener('contextmenu', (e) => { e.preventDefault(); editarTarefa(t.path, t.line, t.bruto); });
 
+    el.dataset.nav = chaveItem(t); // alvo do cursor do teclado (inclui as fechadas)
     // Tarefas fechadas não são arrastáveis nem selecionáveis.
     if (finalizada(t)) return;
     el.dataset.item = chaveItem(t);
@@ -630,7 +989,8 @@ function renderChip(celula, t) {
     const atrasada = t.folga !== null && t.folga < 0;
     if (atrasada && !finalizada(t)) chip.addClass('cal-task-atrasada');
     // Agendada no próprio dia do prazo: mesma cor do prazo.
-    if (t.folga === 0) chip.addClass('cal-task-no-prazo');
+    // A cópia em hoje de ⏳ passado sem 📅 também.
+    if (t.folga === 0 || t.espelho) chip.addClass('cal-task-no-prazo');
 
     const texto = `${t.prioridade ? t.prioridade + ' ' : ''}${t.texto}`;
     chip.createSpan({ cls: 'cal-task-texto', text: texto });
@@ -644,7 +1004,9 @@ function renderChip(celula, t) {
 
     const detalhes = [
         t.pai ? `↳ ${t.pai}` : null,
-        `${EMOJI[t.tipo]} ${t.chave}${t.fimDeSemana ? ' (dia de folga)' : ''}`,
+        t.vencida ? `📅 vencido; ⏳ no arquivo: ${t.chaveArquivo ?? 'nenhum'}`
+            : t.espelho ? `⏳ ${t.chaveArquivo} (atrasada)${t.prazo ? `\n📅 ${t.prazo}` : ''}`
+            : `${EMOJI[t.tipo]} ${t.chave}${t.fimDeSemana ? ' (dia de folga)' : ''}`,
         t.folga !== null ? `Folga até o prazo: ${t.folga} dia(s)` : null,
         '(duplo clique abre na origem; Ctrl+duplo clique em nova aba; botão direito edita)',
     ].filter(Boolean).join('\n');
@@ -664,6 +1026,7 @@ function renderFilhos(pai, filhos) {
         if (f.task) {
             const fechada = f.completed || f.status === 'x' || f.status === '-';
             const check = li.createEl('input', { type: 'checkbox', cls: 'task-list-item-checkbox' });
+            check.tabIndex = -1;
             check.checked = fechada;
             check.setAttr('aria-label', `Concluir: ${limpar(f.text)}`);
             check.addEventListener('click', (e) => { e.stopPropagation(); alternarConclusao(f.path, f.line, bruto); });
@@ -687,6 +1050,7 @@ function renderItemDia(lista, t) {
     if (finalizada(t)) li.addClass('dia-item-fechado');
 
     const check = li.createEl('input', { type: 'checkbox', cls: 'task-list-item-checkbox' });
+    check.tabIndex = -1;
     check.checked = !!finalizada(t);
     check.setAttr('aria-label', `Concluir: ${t.texto}`);
     check.addEventListener('click', (e) => { e.stopPropagation(); alternarConclusao(t.path, t.line, t.bruto); });
@@ -696,13 +1060,26 @@ function renderItemDia(lista, t) {
 
     const meta = [];
     if (t.pai) meta.push(t.pai);
-    if (t.atrasada || t.fimDeSemana) meta.push(`⏳ ${t.chave}`);
+    if (t.vencida || t.espelho) meta.push(t.chaveArquivo ? `⏳ ${t.chaveArquivo}` : 'sem ⏳');
+    else if (t.fimDeSemana) meta.push(`⏳ ${t.chave}`);
     if (t.prazo) meta.push(t.prazo === t.celula ? '📅 no dia' : `📅 ${t.prazo}`);
     if (meta.length) conteudo.createDiv({ cls: 'dia-meta', text: meta.join(' · ') });
-    renderFilhos(conteudo, tarefaPorLinha.get(t.line)?.children);
+    renderFilhos(conteudo, tarefaPorLinha.get(ref(t))?.children);
 
     li.setAttr('title', 'Arraste para reordenar · duplo clique abre na origem · botão direito edita');
     ligarEventos(li, t);
+}
+
+// Botão direito no espaço vazio do dia (fora de uma tarefa) abre o seletor.
+function ligarSeletor(container, chave) {
+    container.dataset.dia = chave;
+    container.addEventListener('contextmenu', (e) => {
+        if (e.target.closest('[data-nav], .cal-task, .dia-item')) return;
+        e.preventDefault();
+        estado.cursor = { dia: chave, item: null };
+        marcarCursor(false);
+        abrirSeletor(chave, { x: e.clientX, y: e.clientY });
+    });
 }
 
 // Torna o container um alvo de drop: a posição vertical do cursor define onde a tarefa entra.
@@ -779,10 +1156,11 @@ function renderCelula(grid, dia, mesRef) {
         : String(dia.getDate());
     const num = celula.createDiv({ cls: 'cal-num', text: rotuloDia });
     // Clique no número do dia abre a visão dia.
-    num.addEventListener('click', () => { estado.visao = 'dia'; estado.ref = chave; render(); });
+    num.addEventListener('click', () => { estado.visao = 'dia'; estado.ref = chave; estado.cursor = { dia: chave, item: null }; render(); });
 
     for (const t of tarefasDoDia(dia)) renderChip(celula, t);
     tornarAlvo(celula, chave, dia);
+    ligarSeletor(celula, chave);
 }
 
 function renderDia(dia) {
@@ -794,6 +1172,7 @@ function renderDia(dia) {
     if (!tarefas.length) lista.createDiv({ cls: 'dia-vazio', text: 'Nada para este dia 🎉' });
     for (const t of tarefas) renderItemDia(lista, t);
     tornarAlvo(lista, chave, dia);
+    ligarSeletor(lista, chave);
 }
 
 function render() {
@@ -801,12 +1180,19 @@ function render() {
     const ref = deChave(estado.ref);
     const dias = diasVisiveis(ref);
 
+    // Cursor fora do período visível: hoje, se aparece; senão o primeiro dia útil do período.
+    if (!dias.some((d) => chaveDe(d) === estado.cursor.dia)) {
+        const alvo = dias.find((d) => chaveDe(d) === chaveHoje)
+            ?? dias.find((d) => estado.visao !== 'mes' || d.getMonth() === ref.getMonth()) ?? dias[0];
+        estado.cursor = { dia: chaveDe(alvo), item: null };
+    }
+
     // Barra superior.
     const header = raiz.createDiv({ cls: 'cal-header' });
     alvoNavegacao(botao(header, '◀', () => navegar(-1)), -1);
     header.createEl('span', { text: titulo(ref, dias), cls: 'cal-titulo' });
     alvoNavegacao(botao(header, '▶', () => navegar(1)), 1);
-    botao(header, 'Hoje', () => { estado.ref = chaveHoje; render(); });
+    botao(header, 'Hoje', () => irParaHoje());
     infoSel = header.createSpan({ cls: 'cal-sel-info' });
     btnLimpar = botao(header, '✕ Limpar', () => { estado.selecao.clear(); atualizarSelecao(); });
 
@@ -815,16 +1201,27 @@ function render() {
         botao(grupoVisao, rotulo, () => { estado.visao = visao; render(); }, estado.visao === visao);
     }
 
-    if (estado.visao === 'dia') { renderDia(dias[0]); atualizarSelecao(); return; }
+    if (estado.visao === 'dia') renderDia(dias[0]);
+    else {
+        // Grade.
+        const grid = raiz.createDiv({ cls: 'cal-grid' });
+        grid.style.gridTemplateColumns = `repeat(${colunas.length}, minmax(0, 1fr))`;
+        if (estado.visao === 'semana') grid.addClass('cal-grid-semana');
+        else for (const i of colunas) grid.createDiv({ cls: 'cal-dow', text: siglasDias[i] });
+        for (const dia of dias) renderCelula(grid, dia, ref.getMonth());
+    }
 
-    // Grade.
-    const grid = raiz.createDiv({ cls: 'cal-grid' });
-    grid.style.gridTemplateColumns = `repeat(${colunas.length}, minmax(0, 1fr))`;
-    if (estado.visao === 'semana') grid.addClass('cal-grid-semana');
-    else for (const i of colunas) grid.createDiv({ cls: 'cal-dow', text: siglasDias[i] });
+    // Legenda dos atalhos (realçada com o calendário em foco).
+    const legenda = raiz.createDiv({ cls: 'cal-atalhos' });
+    legenda.setAttr('title', 'Clique no calendário ou use Tab para ativar os atalhos');
+    for (const [k, txt] of ATALHOS) {
+        const s = legenda.createSpan();
+        s.createEl('kbd', { text: k });
+        s.appendText(` ${txt}`);
+    }
 
-    for (const dia of dias) renderCelula(grid, dia, ref.getMonth());
     atualizarSelecao();
+    marcarCursor(false);
 }
 
 // Destaca as tarefas do conjunto de chaves (por padrão, a seleção atual).
@@ -905,6 +1302,151 @@ function iniciarCaixa(ini) {
     document.addEventListener('mouseup', fim, true);
 }
 
+// --- Teclado ----------------------------------------------------------------
+const ATALHOS = [
+    ['←→↑↓', 'navegar'], ['PgUp PgDn', 'período'], ['T', 'hoje'], ['M S D', 'visão'],
+    ['N', 'nova / dar data'], ['Enter', 'abrir'], ['E', 'editar'], ['X', 'concluir'],
+    ['Espaço', 'selecionar'], ['Alt+←→', 'mover de dia'], ['Alt+↑↓', 'reordenar'], ['Esc', 'limpar'],
+];
+
+function irParaHoje() {
+    estado.ref = chaveHoje;
+    estado.cursor = { dia: chaveDe(diaUtil(new Date(hoje))), item: null };
+    render();
+}
+
+// Realça o dia ou a tarefa do cursor (o anel só aparece em `.cal-teclado`).
+function marcarCursor(rolar) {
+    raiz.querySelectorAll('.cal-foco, .cal-cel-foco').forEach((el) => el.classList.remove('cal-foco', 'cal-cel-foco'));
+    const c = estado.cursor;
+    const cel = raiz.querySelector(`[data-dia="${c.dia}"]`);
+    if (!cel) return;
+    const alvo = c.item ? cel.querySelector(`[data-nav="${CSS.escape(c.item)}"]`) : null;
+    if (!alvo) c.item = null;
+    const el = alvo || cel;
+    el.classList.add(alvo ? 'cal-foco' : 'cal-cel-foco');
+    if (rolar) el.scrollIntoView({ block: 'nearest' });
+}
+
+const visivel = (chave) => diasVisiveis(deChave(estado.ref)).some((d) => chaveDe(d) === chave);
+// Leva o cursor a `cursor`, trocando de período se o dia não está na tela.
+function irPara(cursor) {
+    estado.cursor = cursor;
+    if (visivel(cursor.dia)) { marcarCursor(true); return; }
+    estado.ref = cursor.dia;
+    render();
+    marcarCursor(true);
+}
+
+const chavesDoDia = (chave) => tarefasDoDia(deChave(chave)).map(chaveItem);
+const tarefaDoCursor = () => (estado.cursor.item
+    ? tarefasDoDia(deChave(estado.cursor.dia)).find((t) => chaveItem(t) === estado.cursor.item) : null);
+
+// ←/→: dia útil vizinho, mantendo a linha (ou o cabeçalho) quando possível.
+function moverHorizontal(dir) {
+    const { dia, item } = estado.cursor;
+    const i = item ? chavesDoDia(dia).indexOf(item) : -1;
+    const novo = chaveDe(proximoDiaUtil(deChave(dia), dir));
+    const lista = chavesDoDia(novo);
+    irPara({ dia: novo, item: i < 0 || !lista.length ? null : lista[Math.min(i, lista.length - 1)] });
+}
+
+// ↑/↓: cabeçalho do dia e tarefas formam uma coluna; no mês, passa para a semana vizinha.
+function moverVertical(dir) {
+    const { dia, item } = estado.cursor;
+    const lista = chavesDoDia(dia);
+    const j = (item ? lista.indexOf(item) : -1) + dir;
+    if (j >= -1 && j < lista.length) { estado.cursor.item = j < 0 ? null : lista[j]; marcarCursor(true); return; }
+    if (estado.visao !== 'mes') return;
+    const novo = chaveDe(somarDias(deChave(dia), 7 * dir));
+    irPara({ dia: novo, item: dir < 0 ? (chavesDoDia(novo).at(-1) ?? null) : null });
+}
+
+// Alt+←/→ move a tarefa (ou a seleção dela) um dia útil; Alt+↑/↓ reordena no dia.
+// Usa o mesmo caminho do arrastar e soltar.
+async function moverTarefa(t, dx, dy) {
+    if (!t || finalizada(t)) return;
+    const k = chaveItem(t);
+    const abertasDe = (chave) => tarefasDoDia(deChave(chave)).filter((x) => !finalizada(x)).map(chaveItem);
+    const daOrigem = abertasDe(t.celula);
+    const i = daOrigem.indexOf(k);
+    const destino = dx ? chaveDe(proximoDiaUtil(deChave(t.celula), dx)) : t.celula;
+    const indice = dx ? i : Math.max(0, i + dy);
+    if (!dx && (indice === i || indice >= daOrigem.length)) return;
+    const posicionar = (excluir) => {
+        const chaves = abertasDe(destino).filter((x) => !excluir.has(x));
+        return { chaves, indice: Math.min(indice, chaves.length) };
+    };
+    const antes = { ...estado.cursor };
+    const refAntes = estado.ref;
+    // A cópia laranja de hoje vira a tarefa em si quando muda de dia.
+    estado.cursor = { dia: destino, item: dx ? `${t.line}:${t.tipo}` : k };
+    if (!visivel(destino)) estado.ref = destino;
+    const r = await soltar({ ...t }, destino, deChave(destino), posicionar);
+    if (r === false) { estado.cursor = antes; estado.ref = refAntes; render(); }
+    marcarCursor(true);
+}
+
+function alternarSelecao(t) {
+    if (!t || finalizada(t)) return;
+    const k = chaveItem(t);
+    if (estado.selecao.has(k)) estado.selecao.delete(k);
+    else estado.selecao.set(k, semId(t.bruto));
+    atualizarSelecao();
+}
+
+function abrirSeletorNoCursor() {
+    const cel = raiz.querySelector(`[data-dia="${estado.cursor.dia}"]`);
+    const r = (raiz.querySelector('.cal-foco') || cel)?.getBoundingClientRect();
+    abrirSeletor(estado.cursor.dia, r ? { x: r.left + 4, y: r.top + Math.min(r.height, 28) } : { x: 100, y: 100 });
+}
+
+raiz.addEventListener('keydown', (e) => {
+    if (e.target !== raiz || e.metaKey || (e.ctrlKey && e.key !== 'Enter')) return;
+    const setas = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    const t = tarefaDoCursor();
+    const tecla = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    let feito = true;
+    if (setas[e.key] && !estado.teclado && !e.altKey) {
+        // Primeira tecla só revela onde o cursor está.
+    } else if (setas[e.key] && e.altKey) {
+        const [dx, dy] = setas[e.key];
+        moverTarefa(t, dx, dy);
+    } else if (setas[e.key]) {
+        const [dx, dy] = setas[e.key];
+        if (dx) moverHorizontal(dx); else moverVertical(dy);
+    } else if (e.altKey) feito = false;
+    else if (tecla === 'PageUp' || tecla === 'PageDown') navegar(tecla === 'PageUp' ? -1 : 1);
+    else if (tecla === 't') irParaHoje();
+    else if (tecla === 'm' || tecla === 's' || tecla === 'd') {
+        estado.visao = { m: 'mes', s: 'semana', d: 'dia' }[tecla];
+        estado.ref = estado.cursor.dia;
+        render();
+    } else if (tecla === 'n' || (tecla === 'Enter' && !t)) abrirSeletorNoCursor();
+    else if (tecla === 'Enter') abrirNaOrigem(e, t.path, t.line);
+    else if (tecla === 'e' && t) editarTarefa(t.path, t.line, t.bruto);
+    else if (tecla === 'x' && t) alternarConclusao(t.path, t.line, t.bruto);
+    else if (tecla === ' ' && t) alternarSelecao(t);
+    else if (tecla === 'Escape' && !estado.selecao.size && estado.cursor.item) { estado.cursor.item = null; marcarCursor(true); }
+    else feito = false;
+    if (!feito) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!estado.teclado) { estado.teclado = true; atualizarModo(); marcarCursor(true); }
+});
+
+// Mouse: o cursor acompanha o clique e o anel do teclado some até a próxima tecla.
+raiz.addEventListener('mousedown', (e) => {
+    const nav = e.target.closest('[data-nav]');
+    const cel = e.target.closest('[data-dia]');
+    if (cel) {
+        estado.cursor = { dia: cel.dataset.dia, item: nav && cel.contains(nav) ? nav.dataset.nav : null };
+        marcarCursor(false);
+    }
+    if (estado.teclado) { estado.teclado = false; atualizarModo(); }
+    if (!e.target.closest('input, button')) setTimeout(focarRaiz, 0);
+}, true);
+
 // Esc limpa a seleção. O bloco é reexecutado a cada mudança do Projetos, então
 // o listener anterior é removido para não acumular.
 const ESC = '__calSelecaoEsc';
@@ -917,11 +1459,17 @@ window[ESC]?.();
     };
     // Qualquer rolagem invalida as medidas em cache (caixa de seleção e arraste).
     const aoRolar = () => { versaoScroll++; };
+    // Ao ativar a aba do Painel, o calendário recebe o foco (atalhos prontos sem mouse).
+    const contemRaiz = (leaf) => !!leaf?.view?.containerEl?.contains(raiz);
+    const aoAtivar = app.workspace.on('active-leaf-change', (leaf) => {
+        if (contemRaiz(leaf)) setTimeout(focarRaiz, 0);
+    });
     document.addEventListener('keydown', aoTeclar);
     document.addEventListener('scroll', aoRolar, { capture: true, passive: true });
     window[ESC] = () => {
         document.removeEventListener('keydown', aoTeclar);
         document.removeEventListener('scroll', aoRolar, true);
+        app.workspace.offref(aoAtivar);
     };
 }
 
@@ -930,25 +1478,10 @@ if (raizAnterior?.parentElement === dv.container) raizAnterior.replaceWith(raiz)
 else dv.container.appendChild(raiz);
 window[RAIZ_ANTERIOR] = raiz;
 render();
-```
-
-# ⚠️ Atrasadas
-```tasks
-path includes Projetos
-not done
-due before today
-hide toolbar
-short mode
-show tree
-hide task count
-```
-# 🗓️ Sem Data
-```tasks
-path includes Projetos
-not done
-(no due date) AND (no scheduled date)
-short mode
-hide toolbar
-sort by priority
-show tree
+// Reexecução do bloco com o calendário em foco (ou aba ativa sem foco em nada): recupera o foco.
+requestAnimationFrame(() => {
+    const livre = !document.activeElement || document.activeElement === document.body;
+    const abaAtiva = app.workspace.activeLeaf?.view?.containerEl?.contains(raiz);
+    if (livre && (estado.focado || abaAtiva)) focarRaiz();
+});
 ```

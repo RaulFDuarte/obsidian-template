@@ -1,9 +1,9 @@
 {
 	"id": "flow-inbox",
 	"name": "Flow Inbox",
-	"version": "0.1.0",
+	"version": "0.3.0",
 	"minAppVersion": "1.13.0",
-	"description": "Abre a Caixa de Entrada como um painel editável (capturas, perguntas do agente, botão por fase) e dispara as skills do flow.",
+	"description": "Botões do flow no topo da Caixa, do Projetos e do Painel: triagem e revisão semanal pela nota, arquivar concluídas e reagendar.",
 	"author": "Raul",
 	"isDesktopOnly": true
 }

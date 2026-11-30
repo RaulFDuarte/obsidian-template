@@ -10,10 +10,12 @@ This workspace is the user's personal Obsidian vault. You act as a productivity 
 
 | Note | Path | Role | Agent may |
 |---|---|---|---|
-| Caixa de Entrada | `Prática/Caixa de Entrada.md` | "RAM": raw, unstructured captures of the day, in one section, `🗂️ Para categorizar` (triaged with the user). Drafts, half-sentences and memory anchors for bigger tasks. | Read; append; remove items only after they were triaged (skill `processar-inbox`). |
+| Caixa de Entrada | `Prática/Caixa de Entrada.md` | "RAM": raw, unstructured captures of the day, as free text with no sections (triaged with the user). Drafts, half-sentences and memory anchors for bigger tasks. | Read; append; remove items only after they were triaged (skill `processar-inbox`). |
 | Projetos | `Prática/Projetos.md` | The single source of truth for tasks. Only tasks here are tracked. | Read; surgical edits. |
-| Painel | `Prática/Painel.md` | Dashboard of Tasks queries over Projetos (Atrasadas, Hoje, Próximos 7 dias, Futuro, Sem Data). | Never edit, except the queries themselves when the user asks. |
+| Painel | `Prática/Painel.md` | Dashboard: dataviewjs calendar over Projetos (month/week/day, drag to reschedule, right-click a day to create a task or date an undated one, keyboard shortcuts). | Never edit, except the queries themselves when the user asks. |
 | Lembretes | `Prática/Lembretes.md` | Long-lived reminders, goals, 1:1 topics, ideas that last days or months. Free format. Not tracked by the dashboard. | Read; append only with user confirmation. |
+
+Histórico: `Recursos/Histórico.md` keeps the finished tasks, under the same headings as Projetos (open epics that held them appear as plain bullets). Only the `🗄️ Arquivar concluídas` button on Projetos (plugin `flow-inbox`, logic in `.agents/scripts/projetos.js`) moves tasks there; the Painel calendar still shows them. Never archive by hand.
 
 Detailed notes: when a task carries a lot of content (more than ~5 lines of context, open discussion, decisions, research), it becomes its own note at `Prática/Tarefas/<Nome descritivo>.md` (plain markdown, no Tasks dates). The task in Projetos links to it with `[[Nome descritivo]]`. Only the linking task counts for the dashboard.
 
@@ -36,7 +38,7 @@ This vault is the private repo (`origin`) with data. `upstream` is the **public*
 ```
 
 - Indent with TABs. Context lines are plain bullets (no `ℹ️ Contexto` label).
-- Place new tasks under the existing epic that fits (by area, tag and meaning). Create a new epic or H1 only when nothing fits, and confirm with the user first.
+- Place new tasks under the existing epic that fits (by area, tag and meaning). Create a new epic or H1 only when nothing fits, and confirm with the user first (exception: the `registrar-tarefa` subagent creates them on its own and reports it).
 - Edit surgically (`str_replace` on the smallest unique block). Never rewrite the whole file, never reorder existing content, preserve emojis, links and tabs.
 
 ## Tasks plugin syntax
@@ -72,4 +74,5 @@ This vault is the private repo (`origin`) with data. `upstream` is the **public*
 - **Immediate feedback.** On press, the wrapper script hides what is being processed (moves it to the frontmatter) and shows a "processando" callout before the agent starts.
 - **Deterministic vs semantic.** The wrapper (`.agents/scripts/`) does backups, locks, stashing, status and template upkeep; the agent does understanding, questions and decisions.
 - **No scaffolding while working.** Templates for capture exist only when the note is idle.
+- **Buttons only when there is work.** The `flow-inbox` plugin shows each button only when it applies (Caixa: triagem, and revisão semanal once a week; Projetos: arquivar concluídas; Painel: reagendar atrasadas, rebalancear dias cheios), each also a command with a hotkey. The counts come from the text Obsidian hands over when Projetos is saved: no polling.
 - **Headless for non-interactive skills.** Skills that ask nothing run headless (`claude -p` or `kiro-cli chat --no-interactive`, per `agent` in `.agents/flow.config.json`) through the same wrapper.

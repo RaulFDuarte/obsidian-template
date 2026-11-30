@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import WebSocket from "ws";
+import { continuacao, paginaInicial } from "./youtube-falso.mjs";
 import { lerLoja } from "../loja.mjs";
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url)), RAIZ = path.resolve(AQUI, "..");
@@ -13,7 +14,19 @@ const BASE = fs.mkdtempSync(`${os.homedir()}/snap/brave/current/flowe2e-`);
 const PORTA = 47399, CDP = 9344, WEB = 47400;
 const EXT = `${BASE}/ext`, PROF = `${BASE}/prof`, VAULT = `${BASE}/vault`;
 fs.cpSync(`${RAIZ}/extension`, EXT, { recursive: true });
-fs.writeFileSync(`${EXT}/sw.js`, fs.readFileSync(`${EXT}/sw.js`, "utf8").replace("47291", PORTA));
+// Porta de teste no service worker e no Quests compilado; brain.fm e YouTube falsos no servidor local abaixo.
+fs.writeFileSync(`${EXT}/sw.js`, fs.readFileSync(`${EXT}/sw.js`, "utf8").replace("47291", PORTA)
+  .replace('"https://my.brain.fm/"', `"http://127.0.0.1:${WEB}/brainfm/"`)
+  .replace('"https://www.youtube.com/"', `"http://127.0.0.1:${WEB}/yt/"`));
+for (const f of fs.readdirSync(`${EXT}/quests/assets`).filter((x) => x.endsWith(".js"))) {
+  fs.writeFileSync(`${EXT}/quests/assets/${f}`, fs.readFileSync(`${EXT}/quests/assets/${f}`, "utf8").replaceAll("47291", PORTA));
+}
+const man = JSON.parse(fs.readFileSync(`${EXT}/manifest.json`, "utf8"));
+man.host_permissions.push(`http://127.0.0.1:${WEB}/*`);
+fs.writeFileSync(`${EXT}/manifest.json`, JSON.stringify(man));
+// Screenshots da nova aba ficam fora da pasta temporária, que é apagada no fim.
+const FOTOS = process.env.FLOW_BRAVE_FOTOS ?? path.join(os.tmpdir(), "flow-brave-e2e");
+fs.mkdirSync(FOTOS, { recursive: true });
 const NOTAS = `${VAULT}/Prática/Tarefas/Brave`, PROJ = `${VAULT}/Prática/Projetos.md`, CAIXA = `${VAULT}/Prática/Caixa de Entrada.md`;
 fs.mkdirSync(NOTAS, { recursive: true });
 fs.writeFileSync(PROJ, "### 📋️ Sem Categoria\n- [ ] existente\n");
@@ -21,8 +34,31 @@ fs.writeFileSync(CAIXA, "---\nprocessar-inbox: idle\n---\n## 🗂️ Para catego
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const U = (p) => `http://127.0.0.1:${WEB}/${p}`;
-const web = http.createServer((q, r) => {
+// YouTube falso: 3 vídeos na página, 4 na continuação; guarda cada pedido de remoção para conferir o corpo.
+const VIDEOS = ["video001", "video002", "video003"], VIDEOS2 = ["video004", "video005", "video006", "video007"];
+const removidosYt = [];
+let ytLogado = false; // começa deslogado: a coluna precisa explicar o que fazer, não ficar carregando
+const CORES = ["#e8b84b", "#4fb6a8", "#8b8fa8", "#c4706a", "#6a8fc4", "#9a6ac4", "#6ac48f"];
+const web = http.createServer(async (q, r) => {
   if (q.url === "/redir") { r.writeHead(302, { location: "/destino" }); return r.end(); }
+  if (q.url.startsWith("/brainfm/")) { // monta o botão depois de carregar, como o app de verdade; alterna play/pausa
+    r.writeHead(200, { "content-type": "text/html" });
+    return r.end(`<title>brain.fm</title><script>setTimeout(()=>{const b=document.createElement("button");b.setAttribute("aria-label","Play");b.textContent="▶";b.onclick=()=>{const t=b.getAttribute("aria-label")==="Play";b.setAttribute("aria-label",t?"Pause":"Play");document.title=t?"tocando":"pausado"};document.body.append(b)},1500)</script>`);
+  }
+  if (q.url.startsWith("/yt/")) {
+    const thumb = (id) => U(`yt/thumb/${id}.svg`);
+    if (q.url.startsWith("/yt/thumb/")) {
+      const i = Number(q.url.match(/(\d+)\.svg/)?.[1] ?? 0);
+      r.writeHead(200, { "content-type": "image/svg+xml" });
+      return r.end(`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="${CORES[i % CORES.length]}"/><circle cx="160" cy="90" r="34" fill="#12141f" opacity=".35"/></svg>`);
+    }
+    if (q.url === "/yt/playlist?list=WL") { r.writeHead(200, { "content-type": "text/html" }); return r.end(paginaInicial(VIDEOS, "T1", thumb, ytLogado)); }
+    if (q.url.startsWith("/yt/watch")) { r.writeHead(200, { "content-type": "text/html" }); return r.end("<title>assistindo</title>"); }
+    let corpo = ""; for await (const c of q) corpo += c;
+    r.writeHead(200, { "content-type": "application/json" });
+    if (q.url.startsWith("/yt/youtubei/v1/browse/edit_playlist")) { removidosYt.push(JSON.parse(corpo)); return r.end(JSON.stringify({ status: "STATUS_SUCCEEDED" })); }
+    if (q.url.startsWith("/yt/youtubei/v1/browse")) return r.end(JSON.stringify(continuacao(VIDEOS2, null, thumb)));
+  }
   r.writeHead(200, { "content-type": "text/html" });
   r.end(`<title>pg ${q.url}</title>`);
 }).listen(WEB, "127.0.0.1");
@@ -76,6 +112,72 @@ const criarGrupo = (titulo, urls, cor = "blue") => ev(`(async()=>{const w=(await
 const nota = (n) => { try { return fs.readFileSync(`${NOTAS}/${n}.md`, "utf8"); } catch { return null; } };
 const editar = (n, f) => fs.writeFileSync(`${NOTAS}/${n}.md`, f(nota(n)));
 
+// Nova aba como o Ctrl+T: abre a página do Quests e devolve um controle por CDP dela.
+const novaAba = () => abrirPagina("chrome://newtab/");
+async function abrirPagina(url) {
+  const t = await (await fetch(`http://127.0.0.1:${CDP}/json/new?${url}`, { method: "PUT" })).json();
+  const ws = new WebSocket(t.webSocketDebuggerUrl);
+  await new Promise((r) => ws.on("open", r));
+  let id = 0; const w = new Map();
+  ws.on("message", (d) => { const m = JSON.parse(d); w.get(m.id)?.(m); });
+  const cdp = (method, params = {}) => new Promise((r) => { const i = ++id; w.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+  const pg = {
+    id: t.id,
+    ev: async (x) => (await cdp("Runtime.evaluate", { expression: x, awaitPromise: true, returnByValue: true })).result?.result?.value,
+    // Tecla de verdade (CDP Input), com Shift/Alt quando pedido.
+    tecla: async (key, { shift = false, alt = false } = {}) => {
+      const letra = key.length === 1;
+      const vk = letra ? key.toUpperCase().charCodeAt(0) : { Enter: 13, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, Escape: 27 }[key];
+      const code = letra ? `Key${key.toUpperCase()}` : key;
+      const modifiers = (alt ? 1 : 0) | (shift ? 8 : 0);
+      for (const type of ["keyDown", "keyUp"]) await cdp("Input.dispatchKeyEvent", { type, key, code, modifiers, windowsVirtualKeyCode: vk, ...(type === "keyDown" && !alt ? (letra ? { text: key } : key === "Enter" ? { text: "\r" } : {}) : {}) });
+    },
+    digitar: (text) => cdp("Input.insertText", { text }),
+    foto: async (nome, seletor) => {
+      await cdp("Page.bringToFront"); // aba em segundo plano não pinta
+      await sleep(500);
+      const caixa = seletor && await pg.ev(`(()=>{const r=document.querySelector(${JSON.stringify(seletor)}).getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,scale:1}})()`);
+      const r = await cdp("Page.captureScreenshot", { format: "png", ...(caixa ? { clip: caixa } : {}) });
+      const f = path.join(FOTOS, `${nome}.png`);
+      fs.writeFileSync(f, Buffer.from(r.result.data, "base64"));
+      console.log(`foto ${f}`);
+    },
+    cards: () => pg.ev(`[...document.querySelectorAll(".backlog__card")].map(c=>({t:c.querySelector(".backlog__title").textContent,meta:c.querySelector(".backlog__meta").textContent,sel:c.classList.contains("backlog__card--selected")}))`),
+    videos: () => pg.ev(`[...document.querySelectorAll(".watch-later__video")].map(c=>({t:c.querySelector(".watch-later__title").textContent,sel:c.classList.contains("watch-later__video--selected")}))`),
+    texto: (sel) => pg.ev(`document.querySelector(${JSON.stringify(sel)})?.textContent ?? null`),
+    fechar: async () => { ws.close(); await fetch(`http://127.0.0.1:${CDP}/json/close/${t.id}`); },
+  };
+  return pg;
+}
+/** Leva a seleção até o card com o título, pelo teclado. */
+async function selecionar(pg, titulo) {
+  for (let i = 0; i < 6; i++) {
+    const c = await pg.cards();
+    if (c?.find((x) => x.sel)?.t === titulo) return true;
+    if (!c?.some((x) => x.t === titulo)) return false;
+    await pg.tecla("ArrowDown");
+    await sleep(100);
+  }
+  return false;
+}
+/** Abre novas abas até a rotação mostrar o card (cada vista anda uma janela do backlog). */
+async function abaCom(titulo) {
+  for (let i = 0; i < 8; i++) {
+    const pg = await novaAba();
+    await espera(`nova aba ${i} carrega o backlog`, async () => (await pg.cards())?.length > 0 || (await pg.ev(`!!document.querySelector(".backlog--empty")`)), 15000);
+    if ((await pg.cards()).some((c) => c.t === titulo)) return pg;
+    await pg.fechar();
+  }
+  return null;
+}
+const campoNota = (n, k) => nota(n)?.match(new RegExp(`^${k}: (.*)$`, "m"))?.[1];
+const semCampos = (t, ...ks) => ks.reduce((x, k) => x.replace(new RegExp(`^${k}: .*\\n`, "m"), ""), t);
+const badge = () => ev(`chrome.action.getBadgeText({})`);
+const brainfm = () => ev(`chrome.tabs.query({}).then(ts=>ts.find(t=>t.url.includes("/brainfm/"))?.title ?? null)`);
+const focoAtual = async () => (await (await fetch(`http://127.0.0.1:${PORTA}/foco`, { headers: { origin: ORIGEM_EXT } })).json()).foco;
+let ORIGEM_EXT = "";
+const hojeMais = (dias) => { const d = new Date(); d.setDate(d.getDate() + dias); return d.toLocaleDateString("sv-SE"); };
+
 let falhas = 0;
 async function espera(desc, cond, ms = 20000) {
   const fim = Date.now() + ms; let ult;
@@ -97,7 +199,7 @@ try {
   await criarGrupo("Pesquisa", [U("a"), U("b")]);
   await espera("grupo vira nota", () => nota("Pesquisa")?.includes(U("b")));
   await espera("título da página na nota", () => nota("Pesquisa")?.includes("[pg /a]"));
-  await espera("grupo vira tarefa", () => fs.readFileSync(PROJ, "utf8").includes("- [ ] [[Prática/Tarefas/Brave/Pesquisa|Pesquisa]]"));
+  await espera("grupo vira tarefa", () => /- \[ \] (?:🟢 |⚪ )?\[\[Prática\/Tarefas\/Brave\/Pesquisa\|Pesquisa\]\]/.test(fs.readFileSync(PROJ, "utf8")));
 
   // Nota > navegador
   editar("Pesquisa", (t) => t + `- [novo](${U("c")})\n`);
@@ -112,6 +214,140 @@ try {
   // Navegador > nota
   await ev(`chrome.tabs.query({}).then(ts=>chrome.tabs.update(ts.find(t=>t.url===${JSON.stringify(U("b"))}).id,{url:${JSON.stringify(U("b2"))}}))`);
   await espera("navegar atualiza a nota", () => nota("Pesquisa")?.includes(U("b2")) && !nota("Pesquisa").includes(`${U("b")})`));
+
+  // Quests na nova aba: duas colunas, prioridade, adiar, YouTube, foco com badge, popup, notas
+  ORIGEM_EXT = `chrome-extension://${await ev("chrome.runtime.id")}`;
+  fs.writeFileSync(`${NOTAS}/Estudar grafos.md`, `---\ncategoria: Estudos\nmotivo: base para a prova\n---\n- [g](${U("g1")})\n- [g2](${U("g2")})\n`);
+  await espera("nota com campos do usuário vira grupo", async () => (await noGrupo("Estudar grafos"))?.length === 2);
+  await espera("títulos das abas chegam à nota", () => nota("Estudar grafos")?.includes("[pg /g2]"));
+  await espera("e o serviço preserva categoria e motivo", () => /estado: aberto/.test(nota("Estudar grafos") ?? "") && nota("Estudar grafos").includes("categoria: Estudos") && nota("Estudar grafos").includes("motivo: base para a prova"));
+  const recusaHttp = await fetch(`http://127.0.0.1:${PORTA}/quests`, { headers: { origin: "https://site-malicioso.example" } }).then((r) => r.status);
+  if (recusaHttp === 403) console.log("ok   página web não lê o backlog"); else { falhas++; console.log(`FALHA backlog aberto a outra origem (${recusaHttp})`); }
+
+  const PARA_COMPARAR = ["Ler artigo", "Planejar viagem", "Revisar contrato"];
+  PARA_COMPARAR.forEach((t, i) => fs.writeFileSync(`${NOTAS}/${t}.md`, `- [c${i}](${U(`cmp${i}`)})\n`));
+  for (const t of PARA_COMPARAR) await espera(`"${t}" vira grupo`, async () => (await noGrupo(t))?.length === 1);
+
+  let pg = await novaAba();
+  await espera("nova aba mostra os cards", async () => (await pg.cards())?.some((c) => c.t === "Estudar grafos"), 15000);
+  await espera("YouTube sem login: mensagem com o que fazer, não carregando eterno", async () => (await pg.texto(".watch-later"))?.includes("Entre na sua conta em youtube.com") && (await pg.texto(".watch-later__retry"))?.includes("tentar de novo"), 30000);
+  await pg.foto("00-youtube-sem-login");
+  ytLogado = true;
+  await pg.tecla("u");
+  await espera("U tenta de novo e traz 5 vídeos (página + continuação)", async () => (await pg.videos())?.length === 5, 30000);
+  const card = (await pg.cards()).find((c) => c.t === "Estudar grafos");
+  if (/ESTUDOS|Estudos/.test(card.meta) && /mexido hoje|parado/.test(card.meta) && !/\d+ abas?/.test(card.meta)) console.log(`ok   card com categoria e tempo parado (${card.meta})`); else { falhas++; console.log(`FALHA card: ${JSON.stringify(card)}`); }
+  if ((await pg.texto(".home__keys"))?.includes("comparar")) console.log("ok   legenda de teclas visível"); else { falhas++; console.log("FALHA legenda"); }
+  await pg.foto("01-nova-aba-duas-colunas");
+
+  // Box de comparação, só teclado: nada é gravado antes de confirmar; Enter confirma e grava Elo de todos os pares
+  const [A, B, C] = PARA_COMPARAR;
+  const box = () => pg.ev(`[...document.querySelectorAll(".backlog__box .backlog__title")].map(t=>t.textContent)`);
+  const semPrioridade = () => PARA_COMPARAR.every((t) => campoNota(t, "prioridade") === undefined);
+  await espera("os 3 cards a comparar na tela", async () => (await pg.cards()).filter((c) => PARA_COMPARAR.includes(c.t)).length === 3);
+  await selecionar(pg, A); await pg.tecla("ArrowDown", { shift: true });
+  await espera("Shift+↓ põe o card no box", async () => JSON.stringify(await box()) === JSON.stringify([A]));
+  await espera("legenda do box (reordenar, confirmar, tirar)", async () => /reordenar.*confirmar ordem.*tirar do box/.test(await pg.texto(".home__keys")));
+  await pg.tecla("Enter");
+  await espera("box com 1 card não confirma", async () => (await pg.texto(".home__notice"))?.includes("pelo menos 2") && semPrioridade());
+  await selecionar(pg, B); await pg.tecla("ArrowDown", { shift: true });
+  await selecionar(pg, C); await pg.tecla("ArrowUp", { shift: true });
+  await espera("outros cards entram no box", async () => JSON.stringify(await box()) === JSON.stringify([A, B, C]));
+  await pg.tecla("ArrowUp", { shift: true }); await pg.tecla("ArrowUp", { shift: true });
+  await espera("Shift+↑ reordena dentro do box", async () => JSON.stringify(await box()) === JSON.stringify([C, A, B]));
+  await selecionar(pg, B); await pg.tecla("Escape");
+  await espera("Esc tira do box", async () => JSON.stringify(await box()) === JSON.stringify([C, A]) && (await pg.cards()).some((c) => c.t === B));
+  await selecionar(pg, B); await pg.tecla("ArrowDown", { shift: true });
+  await espera("e volta ao fim do box", async () => JSON.stringify(await box()) === JSON.stringify([C, A, B]));
+  await sleep(2500);
+  if (semPrioridade()) console.log("ok   nada gravado antes de confirmar"); else { falhas++; console.log("FALHA prioridade gravada antes da confirmação"); }
+  await pg.foto("07-box-antes");
+  await pg.tecla("Enter");
+  await espera("Enter confirma: variação e posição em cada card", async () => /▲ 31/.test(await pg.texto(".backlog__box")) && /▼ 31/.test(await pg.texto(".backlog__box")) && /#1 de \d+/.test(await pg.texto(".backlog__box")), 1000);
+  await pg.foto("08-box-confirmado", ".backlog");
+  await espera("Elo de todos os pares gravado nas notas", () => campoNota(C, "prioridade") === "1531" && campoNota(A, "prioridade") === "1500" && campoNota(B, "prioridade") === "1469", 10000);
+  await espera("o box sai e os cards comparados saem da tela de hoje", async () => !(await box()).length && !(await pg.cards()).some((c) => PARA_COMPARAR.includes(c.t)), 5000);
+  if (PARA_COMPARAR.every((t) => nota(t)?.includes("estado: aberto"))) console.log("ok   comparar não fecha nem arquiva nada"); else { falhas++; console.log("FALHA comparar mexeu no grupo"); }
+  const notaC = nota(C);
+  await estavel("prioridade estável com o ciclo", () => nota(C) === notaC, 5000);
+
+  // Adiar pelo teclado: o de prioridade alta (topo do backlog, acima de 1500) adia 2 dias em vez de 3
+  if (await selecionar(pg, "Pesquisa")) console.log("ok   setas escolhem o card"); else { falhas++; console.log("FALHA seleção por teclado"); }
+  const diasPesquisa = Number(campoNota("Pesquisa", "prioridade")) > 1500 ? 2 : 3;
+  await pg.tecla("a");
+  await espera(`A adia ${diasPesquisa} dias (revisar e adiamentos)`, () => nota("Pesquisa")?.includes(`revisar: ${hojeMais(diasPesquisa)}`) && nota("Pesquisa").includes("adiamentos: 1"));
+  await espera("e o card sai da tela", async () => !(await pg.cards()).some((c) => c.t === "Pesquisa"));
+  const adiada = nota("Pesquisa");
+  await estavel("nota adiada estável, sem laço com o serviço", () => nota("Pesquisa") === adiada, 6000);
+  if ((await noGrupo("Pesquisa"))?.length > 0) console.log("ok   adiar não mexe nas abas"); else { falhas++; console.log("FALHA adiar mexeu nas abas"); }
+
+  // Coluna do YouTube pelo teclado: → troca de coluna, R remove só aquele vídeo, P pula, Enter assiste
+  await pg.tecla("ArrowRight");
+  await espera("→ ativa a coluna de vídeos", async () => (await pg.videos()).some((v) => v.sel) && (await pg.texto(".home__keys")).includes("remover"));
+  await pg.tecla("ArrowDown");
+  const alvoVideo = (await pg.videos()).find((v) => v.sel).t;
+  await pg.foto("02-coluna-videos");
+  await pg.tecla("r");
+  await espera("R pede ao YouTube a remoção só daquele vídeo", () => removidosYt.length === 1 && JSON.stringify(removidosYt[0].actions) === JSON.stringify([{ action: "ACTION_REMOVE_VIDEO_BY_VIDEO_ID", removedVideoId: alvoVideo.replace("Vídeo ", "") }]) && removidosYt[0].playlistId === "WL");
+  await espera("e o vídeo sai da coluna", async () => !(await pg.videos()).some((v) => v.t === alvoVideo) && (await pg.videos()).length === 4);
+  await espera("removido registrado em YouTube WL.md", () => fs.readFileSync(`${VAULT}/Prática/Tarefas/YouTube WL.md`, "utf8").includes(alvoVideo));
+  await pg.tecla("p");
+  await espera("P pula o vídeo", async () => (await pg.videos()).length === 3);
+  await pg.tecla("Enter");
+  await espera("Enter abre o vídeo nesta aba", async () => (await pg.ev("location.href"))?.includes("/yt/watch?v="));
+  await pg.fechar();
+  editar("Pesquisa", (t) => semCampos(t, "revisar", "adiamentos", "prioridade"));
+
+  // Foco: Enter abre o grupo, timer, brain.fm toca, badge com minutos
+  pg = await novaAba();
+  await espera("nova aba carrega", async () => (await pg.cards())?.length > 0, 15000);
+  if (await selecionar(pg, "Estudar grafos")) {
+    await pg.tecla("Enter");
+    await espera("Enter entra no modo foco com timer", () => pg.ev(`document.querySelector(".quest-screen__title")?.textContent==="Estudar grafos" && /^\\d+:\\d\\d$/.test(document.querySelector(".quest-screen__timer")?.textContent??"")`), 10000);
+    await espera("e vai até a aba do grupo", async () => { const e = await estado(); const g = e.grupos.find((x) => x.t === "Estudar grafos"); return g && e.tabs.find((t) => t.a && t.g === g.id); }, 15000);
+    await espera("brain.fm aberto fixado e tocando", () => ev(`chrome.tabs.query({}).then(ts=>ts.some(t=>t.url.includes("/brainfm/")&&t.pinned&&t.title==="tocando"))`), 20000);
+    await espera("badge com os minutos do foco", async () => (await badge()) === "0m", 10000);
+    const outra = await novaAba();
+    await espera("outra nova aba cai no foco em andamento", () => outra.ev(`document.querySelector(".quest-screen__title")?.textContent==="Estudar grafos"`), 10000);
+    await sleep(1200);
+    await outra.foto("03-modo-foco");
+    await outra.fechar();
+  } else { falhas++; console.log("FALHA card Estudar grafos não apareceu"); }
+  await pg.fechar();
+
+  // Popup (Alt+Q abre o mesmo endereço): nota com Enter, Alt+E encerra (pausa brain.fm, fecha o grupo salvo)
+  const pop = await abrirPagina(`${ORIGEM_EXT}/quests/index.html?popup`);
+  await espera("popup mostra o foco", () => pop.ev(`document.querySelector(".focus-popup__title")?.textContent==="Estudar grafos"`), 10000);
+  await pop.digitar("Revisar Dijkstra [cap. 3]");
+  await pop.tecla("Enter");
+  await espera("Enter salva a nota na seção ## Notas", () => /## Notas\n- \d{4}-\d{2}-\d{2} \d{2}:\d{2} Revisar Dijkstra \[cap\. 3\]/.test(nota("Estudar grafos") ?? ""));
+  await espera("e o popup confirma", async () => (await pop.texto(".note-input__status")) === "nota salva");
+  await pop.foto("04-popup-foco", ".focus-popup");
+  const notaComNota = nota("Estudar grafos");
+  await estavel("nota do grupo estável com o ciclo, sem virar aba", async () => nota("Estudar grafos") === notaComNota && (await noGrupo("Estudar grafos"))?.length === 2, 5000);
+  await pop.tecla("e", { alt: true });
+  await espera("Alt+E encerra o foco", async () => (await focoAtual()) === null);
+  await espera("e pausa o brain.fm", async () => (await brainfm()) === "pausado", 15000);
+  await espera("e fecha o grupo salvo, sem apagar", async () => (await noGrupo("Estudar grafos")) === null && nota("Estudar grafos")?.includes("estado: fechado"), 40000);
+  await espera("e limpa o badge", async () => (await badge()) === "", 10000);
+  await pop.fechar();
+
+  // Notas no card (tecla N) e o recíproco: fechar o grupo à mão encerra o foco
+  pg = await novaAba();
+  await espera("card mostra que tem notas", async () => (await pg.cards())?.find((c) => c.t === "Estudar grafos")?.meta.includes("notas"), 15000);
+  await selecionar(pg, "Estudar grafos");
+  await pg.tecla("n");
+  await espera("N mostra as notas do card", () => pg.ev(`getComputedStyle(document.querySelector(".backlog__card--notes-open .backlog__notes")).display!=="none" && document.querySelector(".backlog__card--notes-open").textContent.includes("Revisar Dijkstra")`));
+  await pg.foto("05-notas-no-card");
+  await pg.tecla("Enter");
+  await espera("Enter reabre o grupo fechado em foco", async () => (await noGrupo("Estudar grafos"))?.length === 2, 40000);
+  await espera("e o brain.fm volta a tocar", async () => (await brainfm()) === "tocando", 20000);
+  await sleep(8000); // o ciclo precisa ver o grupo aberto antes do fechamento à mão
+  execFileSync("python3", ["-W", "ignore", `${RAIZ}/interface.py`, "fechar", "Estudar grafos"], { env: { ...process.env, FLOW_BRAVE_PERFIL: `${PROF}/Default` }, timeout: 90000 });
+  await espera("fechar o grupo à mão encerra o foco", async () => (await focoAtual()) === null, 90000);
+  await espera("e pausa o brain.fm", async () => (await brainfm()) === "pausado", 15000);
+  await espera("e a nova aba sai do foco", () => pg.ev(`!document.querySelector(".quest-screen")`), 10000);
+  await pg.fechar();
 
   // Redirecionamento: sem laço
   editar("Pesquisa", (t) => t + `- ${U("redir")}\n`);
@@ -141,10 +377,14 @@ try {
   await espera("nota vazia vira grupo depois", async () => (await noGrupo("Vazia"))?.includes(U("v1")));
   await espera("nota vazia não gera aviso falso", () => !fs.readFileSync(CAIXA, "utf8").includes('"Vazia" não existe mais'));
   await ev(`chrome.tabs.query({}).then(ts=>chrome.tabs.remove(ts.find(t=>t.url===${JSON.stringify(U("st"))}).id))`);
-  await espera("fechar todas as abas marca apagado", () => nota("Sem traco")?.includes("estado: apagado"));
+  const ARQ = `${VAULT}/Arquivo/Brave/Sem traco.md`;
+  await espera("fechar todas as abas arquiva a nota", () => fs.existsSync(ARQ) && nota("Sem traco") === null);
+  await espera("e conclui a tarefa", () => fs.readFileSync(PROJ, "utf8").includes("- [x] [[Arquivo/Brave/Sem traco|"));
+  fs.writeFileSync(PROJ, fs.readFileSync(PROJ, "utf8").replace("- [x] [[Arquivo/Brave/Sem traco|", "- [ ] [[Arquivo/Brave/Sem traco|"));
+  await espera("reabrir a tarefa recria o grupo arquivado", async () => (await noGrupo("Sem traco"))?.includes(U("st")));
   editar("Sem traco", (t) => `${t}- ${U("volta")}\n`);
-  await espera("linha nova recria grupo apagado", async () => (await noGrupo("Sem traco"))?.includes(U("volta")));
-  await espera("nota volta a aberta depois de apagada", () => nota("Sem traco")?.includes("estado: aberto"));
+  await espera("linha nova entra no grupo restaurado", async () => (await noGrupo("Sem traco"))?.includes(U("volta")));
+  await espera("nota restaurada fica aberta", () => nota("Sem traco")?.includes("estado: aberto"));
 
   // Renomear nos dois sentidos
   await ev(`chrome.tabGroups.query({title:"Pesquisa"}).then(([g])=>chrome.tabGroups.update(g.id,{title:"Pesquisa: X/Y"}))`);
@@ -196,11 +436,10 @@ try {
   // Concluir tarefa
   await criarGrupo("Concluir", [U("k1"), U("k2")], "green");
   await espera("tarefa de Concluir", () => fs.readFileSync(PROJ, "utf8").includes("Brave/Concluir|"));
-  fs.writeFileSync(PROJ, fs.readFileSync(PROJ, "utf8").replace("- [ ] [[Prática/Tarefas/Brave/Concluir|", "- [x] [[Prática/Tarefas/Brave/Concluir|"));
+  fs.writeFileSync(PROJ, fs.readFileSync(PROJ, "utf8").replace(/- \[ \] (?:🟢 |⚪ )?(\[\[Prática\/Tarefas\/Brave\/Concluir\|)/, "- [x] $1"));
   await espera("concluir fecha o grupo", async () => (await noGrupo("Concluir")) === null);
-  await espera("nota fica como concluída", () => nota("Concluir")?.includes("estado: concluido") && nota("Concluir").includes(U("k1")));
-  await sleep(4000);
-  fs.writeFileSync(PROJ, fs.readFileSync(PROJ, "utf8").replace("- [x] [[Prática/Tarefas/Brave/Concluir|", "- [ ] [[Prática/Tarefas/Brave/Concluir|"));
+  await espera("nota concluída sem grupo vai para o arquivo", () => fs.existsSync(`${VAULT}/Arquivo/Brave/Concluir.md`));
+  fs.writeFileSync(PROJ, fs.readFileSync(PROJ, "utf8").replace("- [x] [[Arquivo/Brave/Concluir|", "- [ ] [[Arquivo/Brave/Concluir|"));
   await espera("reabrir tarefa recria o grupo", async () => (await noGrupo("Concluir"))?.length === 2);
   await espera("nota volta a aberta", () => nota("Concluir")?.includes("estado: aberto"));
 
@@ -260,7 +499,7 @@ try {
   await espera("renomear nota fechada", async () => !!(await noSync("Concluir novo")), 60000);
   await espera("fecha depois de renomear", async () => (await estado()).grupos.length === 0, 30000);
   await sleep(3000);
-  fs.writeFileSync(PROJ, fs.readFileSync(PROJ, "utf8").replace(/- \[ \] (\[\[[^\]]*Criado na nota)/, "- [x] $1"));
+  fs.writeFileSync(PROJ, fs.readFileSync(PROJ, "utf8").replace(/- \[ \] (?:🟢 |⚪ )?(\[\[[^\]]*Criado na nota)/, "- [x] $1"));
   if (!fs.readFileSync(PROJ, "utf8").includes("- [x] [[Prática/Tarefas/Brave/Criado na nota")) { falhas++; console.log("FALHA preparar tarefa"); }
   await espera("concluir tarefa apaga grupo fechado", async () => !(await noSync("Criado na nota")), 60000);
   await sleep(3000);
@@ -294,10 +533,30 @@ try {
   try { execFileSync("/snap/bin/brave", [`--user-data-dir=${PROF}`, urlFora], { timeout: 15000, stdio: "ignore" }); } catch {}
   await espera("link sem grupo segue abrindo solto", async () => (await estado()).tabs.some((t) => t.u === urlFora), 15000);
 
-  // Sem a flag: nada se perde
+  // Quests: abrir grupo fechado pela nova aba (a rotação acaba mostrando o card)
+  const pgF = await abaCom("Concluir novo");
+  if (pgF && await selecionar(pgF, "Concluir novo")) {
+    await pgF.foto("06-nova-aba-rotacao");
+    await pgF.tecla("Enter");
+    await espera("Enter abre o grupo fechado", async () => !!(await noGrupo("Concluir novo")), 40000);
+    await espera("e foca a aba dele", async () => { const e = await estado(); const g = e.grupos.find((x) => x.t === "Concluir novo"); return g && e.tabs.find((t) => t.a && t.g === g.id); }, 20000);
+    await pgF.ev(`[...document.querySelectorAll("button")].find(b=>b.textContent==="Encerrar foco")?.click()`);
+    await pgF.fechar();
+  } else { falhas++; console.log("FALHA rotação não mostrou o grupo fechado"); }
+
+  // Sem a flag: nada se perde. E a extensão volta "desatualizada" (como no Brave real que não recarregou
+  // a extensão depois de um deploy): a nova aba tem de dizer isso na hora, não esperar uma leitura que nunca vem.
   await fechar();
+  const manVelho = JSON.parse(fs.readFileSync(`${EXT}/manifest.json`, "utf8"));
+  fs.writeFileSync(`${EXT}/manifest.json`, JSON.stringify({ ...manVelho, version: "1.2.9" }));
   await abrir(false, false);
   await sleep(25000);
+  const ytVelho = await (await fetch(`http://127.0.0.1:${PORTA}/youtube`, { headers: { origin: ORIGEM_EXT } })).json();
+  if (/desatualizada.*1\.2\.9.*Recarregue/.test(ytVelho.erro ?? "") && !ytVelho.atualizando) console.log("ok   extensão desatualizada vira aviso na hora"); else { falhas++; console.log(`FALHA extensão desatualizada: ${JSON.stringify(ytVelho).slice(0, 200)}`); }
+  const pgVelha = await novaAba();
+  await espera("e a nova aba mostra o aviso com a ação", async () => (await pgVelha.texto(".watch-later"))?.includes("Recarregue-a em brave://extensions"), 15000);
+  await pgVelha.foto("09-extensao-desatualizada", ".watch-later");
+  await pgVelha.fechar();
   editar("Offline", (t) => t + `- ${U("sem-flag")}\n`);
   await sleep(5000);
   if (nota("Offline").includes(U("sem-flag")) && (await estado()).grupos.length === 0) console.log("ok   sem flag, edição fica na nota"); else { falhas++; console.log("FALHA sem flag"); }
@@ -305,7 +564,7 @@ try {
   // Grupo que aparece só no Sync (como os criados no celular)
   srv.kill(); await sleep(500);
   fs.rmSync(`${NOTAS}/Offline.md`);
-  const est = `${BASE}/state/flow-brave`; const f = `${est}/${fs.readdirSync(est)[0]}`;
+  const est = `${BASE}/state/flow-brave`; const f = `${est}/${fs.readdirSync(est).find((x) => /^[0-9a-f]+\.json$/.test(x))}`;
   const j = JSON.parse(fs.readFileSync(f, "utf8"));
   for (const [id, b] of Object.entries(j.grupos)) if (b.titulo === "Offline") delete j.grupos[id];
   fs.writeFileSync(f, JSON.stringify(j));

@@ -10,13 +10,21 @@ const des = (s) => s.replace(/\\(.)/g, "$1");
 const titulo = (s) => (s || "").replace(/\s+/g, " ").replace(/([\\[\]])/g, "\\$1").trim();
 const url = (s) => s.replace(/([\\()])/g, "\\$1").replace(/ /g, "%20");
 
+// Campos do serviço; o resto do frontmatter (categoria, revisar, motivo, tags do Obsidian...) é do usuário
+// e volta intacto, na ordem original, em toda reescrita.
+const DO_SERVICO = /^(id|cor|estado):\s*(.*)$/;
+
 export function lerNota(texto, arquivo) {
-  const nota = { arquivo, id: null, cor: "", estado: "", itens: [], resto: "", conflito: /^(<{7}|>{7}) /m.test(texto) };
+  const nota = { arquivo, id: null, cor: "", estado: "", itens: [], resto: "", extras: [], conflito: /^(<{7}|>{7}) /m.test(texto) };
   let corpo = texto;
   const fm = texto.match(/^---\n([\s\S]*?)\n?---\n?/);
   if (fm) {
     corpo = texto.slice(fm[0].length);
-    for (const [, k, v] of fm[1].matchAll(/^(id|cor|estado):\s*(.*)$/gm)) nota[k] = v.trim();
+    for (const l of fm[1].split("\n")) {
+      const m = l.match(DO_SERVICO);
+      if (m) nota[m[1]] = m[2].trim();
+      else if (l.trim()) nota.extras.push(l);
+    }
   }
   corpo = corpo.split(MARCA_CELULAR)[0];
   const resto = [];
@@ -36,6 +44,7 @@ export function escreverNota(n, celular = []) {
   const fm = [`id: ${n.id}`];
   if (n.cor) fm.push(`cor: ${n.cor}`);
   if (n.estado) fm.push(`estado: ${n.estado}`);
+  fm.push(...(n.extras ?? []));
   const partes = [`---\n${fm.join("\n")}\n---`];
   // No Windows o grupo aberto para receber a edição continua aberto (ver servico.mjs).
   if (n.estado === "fechado") partes.push(process.platform === "win32"
@@ -48,6 +57,55 @@ export function escreverNota(n, celular = []) {
     for (const d of celular) partes.push(`## 📱 ${d.nome}\n${d.tabs.map(linha).join("\n")}`);
   }
   return partes.join("\n\n") + "\n";
+}
+
+/** Valor de um campo simples (`chave: valor`) do frontmatter do usuário, ou "" se ausente. */
+export function campo(nota, chave) {
+  const l = (nota.extras ?? []).find((x) => x.startsWith(`${chave}:`));
+  return l ? l.slice(chave.length + 1).trim() : "";
+}
+
+/** Nota com campos simples trocados no lugar (ou acrescentados no fim); valor null remove o campo. */
+export function comCampos(nota, campos) {
+  const extras = [...(nota.extras ?? [])];
+  for (const [chave, valor] of Object.entries(campos)) {
+    const i = extras.findIndex((x) => x.startsWith(`${chave}:`));
+    if (valor == null) { if (i >= 0) extras.splice(i, 1); continue; }
+    if (i >= 0) extras[i] = `${chave}: ${valor}`;
+    else extras.push(`${chave}: ${valor}`);
+  }
+  return { ...nota, extras };
+}
+
+// Notas do usuário sobre o grupo (Quests > foco), numa seção própria. Cada linha tem data na frente, então
+// nunca casa com LINK nem NUA: o ciclo a trata como texto livre (`resto`) e a preserva.
+const SECAO_NOTAS = "## Notas";
+const LINHA_NOTA = /^- (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) (.+)$/;
+
+/** Notas da seção "## Notas", na ordem do arquivo. */
+export function notasDoGrupo(nota) {
+  const ls = nota.resto.split("\n");
+  const i = ls.indexOf(SECAO_NOTAS);
+  if (i < 0) return [];
+  const notas = [];
+  for (const l of ls.slice(i + 1)) {
+    if (l.startsWith("#")) break;
+    const m = l.match(LINHA_NOTA);
+    if (m) notas.push({ quando: m[1], texto: m[2] });
+  }
+  return notas;
+}
+
+/** Nota com mais uma linha `- AAAA-MM-DD HH:mm texto` no fim da seção "## Notas" (criada se faltar). */
+export function comNotaDoGrupo(nota, texto, quando) {
+  const linhaNova = `- ${quando} ${texto.replace(/\s+/g, " ").trim()}`;
+  const ls = nota.resto ? nota.resto.split("\n") : [];
+  const i = ls.indexOf(SECAO_NOTAS);
+  if (i < 0) return { ...nota, resto: [...ls, SECAO_NOTAS, linhaNova].join("\n") };
+  let fim = i + 1;
+  while (fim < ls.length && !ls[fim].startsWith("#")) fim++;
+  ls.splice(fim, 0, linhaNova);
+  return { ...nota, resto: ls.join("\n") };
 }
 
 const linha = (i) => `- [${titulo(i.titulo) || titulo(i.url)}](${url(i.url)})`;

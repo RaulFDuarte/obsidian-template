@@ -11,7 +11,7 @@ Vault rules (paths, Projetos structure, Tasks syntax, capacity) come from the `o
 
 ## Seções da Caixa
 
-The Caixa has one capture section, `## 🗂️ Para categorizar`: its items go through Phases 1-5 below. Items that need no categorization are typed straight into Projetos by the user, not here. If the Caixa has no heading (old raw dump), treat everything as `Para categorizar`.
+The Caixa has no sections: when idle, its whole body (outside the status card) is free text, and every item in it goes through Phases 1-5 below. Items that need no categorization are typed straight into Projetos by the user, not here.
 
 ## Phase 1 — Gather facts (your job, never the user's)
 
@@ -91,14 +91,14 @@ Wait for explicit confirmation ("ok", "pode aplicar"). Do not act before it.
 
 ## Modo nota (botões do Obsidian)
 
-Runs when the argument is `modo-nota` (one round). The user works in the `flow-inbox` panel (an editable view over the Caixa) and presses one button, whose label follows `processar-inbox` (`idle`: Enviar ao agente · `perguntas`: Enviar respostas ao agente · `decisao-final`: Aplicar triagem), so set that key correctly. There is no chat: the user only sees the Caixa note, edits it, and presses the button again. Never use AskUserQuestion; every question goes into the note. Your final answer (stdout) is the persistent report, in pt-BR markdown: first line = summary of at most 120 characters (also shown as a notification). In question and plan rounds (`perguntas`, `decisao-final`) that single line is the whole answer: the Triagem below already holds the questions, decisions and plan, so never restate them in the report (the user would read everything twice). Only the Apply run adds up to ~6 short bullets (what went where, cascades, what stayed). The wrapper saves it as a callout at the top of the Caixa.
+Runs when the argument is `modo-nota` (one round). The user edits the Caixa as a plain markdown note and presses the button the `flow-inbox` plugin puts at its top, whose label follows `processar-inbox` (`idle`: Enviar ao agente · `perguntas`: Enviar respostas ao agente · `decisao-final`: Aplicar triagem), so set that key correctly. There is no chat: the user only sees the Caixa note, edits it, and presses the button again. Never use AskUserQuestion; every question goes into the note. Your final answer (stdout) is the persistent report, in pt-BR markdown: first line = summary of at most 120 characters (also shown as a notification). In question and plan rounds (`perguntas`, `decisao-final`) that single line is the whole answer: the Triagem below already holds the questions, decisions and plan, so never restate them in the report (the user would read everything twice). Only the Apply run adds up to ~6 short bullets (what went where, cascades, what stayed). The wrapper saves it as a callout at the top of the Caixa.
 
 State lives in the Caixa frontmatter: `processar-inbox: idle | perguntas | decisao-final` and `rodada: N`. Leave the status card (`<!--flow-status-->` block) and the `capturas_*` keys alone: the wrapper owns them. The note ends with the Original callout: write the Triagem above it. The user's free text goes in each question's `✏️ outra resposta:` field (keep that exact line format). Requests that answer no question go in the general field `### 💬 Outra mensagem ao agente` (`✏️ mensagem:`), placed at the end of the Triagem in every round. Create the frontmatter if missing.
 
 ### Round (`modo-nota`)
 
-1. Read the steering, Caixa, Projetos and Lembretes. Decide the round type: if `processar-inbox` is `decisao-final`, the approvals are checked and no answer was changed, this press means **Apply** (section below); if it is `decisao-final` but nothing is approved and nothing changed, change nothing and say in the report what to approve; otherwise run the round below. On the first round the wrapper has already moved the captures out of sight into the frontmatter: `capturas_para_categorizar` (a YAML text block, one item per bullet). Treat it as the contents of the Caixa section. The section itself does not exist in the body during a triage (the wrapper manages the template: do not create or keep it). Loose bullets typed in the body outside the managed blocks are new captures for `Para categorizar`.
-2. Items in `Para categorizar` are new captures: run Phase 1 on them and copy them verbatim into the collapsed callout at the bottom of the Caixa (remove loose ones from the body):
+1. Read the steering, Caixa, Projetos and Lembretes. Decide the round type: if `processar-inbox` is `decisao-final`, the approvals are checked and no answer was changed, this press means **Apply** (section below); if it is `decisao-final` but nothing is approved and nothing changed, change nothing and say in the report what to approve; otherwise run the round below. On the first round the wrapper has already moved the captures out of sight into the frontmatter: `capturas_para_categorizar` (a YAML text block, one item per bullet). Treat it as the captures to triage. Loose text typed in the body outside the managed blocks is also new captures.
+2. New captures: run Phase 1 on them and copy them verbatim into the collapsed callout at the bottom of the Caixa (remove loose ones from the body):
    ```
    > [!note]- Original (dump de <YYYY-MM-DD>)
    > - item cru
@@ -125,4 +125,4 @@ Keep the line of `obsidian://` button links under the frontmatter untouched. Nev
 
 ### Apply (press in `decisao-final`)
 
-Proceed only if `processar-inbox: decisao-final` and the approvals are checked (`aprovar tudo`, or per action: apply only the approved ones). Otherwise change nothing and say why in the last line. Then run Phase 4 for the approved actions; unapproved and "deixar na Caixa" items return under a `## 🗂️ Para categorizar` heading you create. Reset the Caixa: remove `## 🤖 Triagem` and the Original callout, set `processar-inbox: idle`, `rodada: 0`. Do not write a report callout; the Phase 5 report is your final answer.
+Proceed only if `processar-inbox: decisao-final` and the approvals are checked (`aprovar tudo`, or per action: apply only the approved ones). Otherwise change nothing and say why in the last line. Then run Phase 4 for the approved actions; unapproved and "deixar na Caixa" items return to the body as plain bullets, with no heading. Reset the Caixa: remove `## 🤖 Triagem` and the Original callout, set `processar-inbox: idle`, `rodada: 0`. Do not write a report callout; the Phase 5 report is your final answer.
