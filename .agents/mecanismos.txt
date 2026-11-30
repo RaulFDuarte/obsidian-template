@@ -6,6 +6,7 @@
 # (config de ambiente do vault privado; o template leva só o .example como modelo).
 .agents
 !.agents/flow.config.json
+!.agents/brave/quests/docs
 .claude
 .kiro
 .obsidian

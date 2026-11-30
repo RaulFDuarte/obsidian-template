@@ -1,0 +1,88 @@
+/* The extension popup sizes itself to the content: fixed width, natural height. */
+.focus-popup {
+  width: 24rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1.25rem;
+  text-align: center;
+}
+
+.focus-popup__label {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.2em;
+  color: var(--accent-side);
+}
+
+.focus-popup--idle .focus-popup__label {
+  color: var(--ink-muted);
+}
+
+.focus-popup__title {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.focus-popup__timer {
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  letter-spacing: 0.1em;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.focus-popup__idle-text {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--ink-muted);
+}
+
+.focus-popup__actions {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.focus-popup__button {
+  font-family: var(--font-display);
+  font-size: 0.85rem;
+  font-weight: 500;
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.65rem;
+  border: 1px solid transparent;
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.focus-popup__button:hover {
+  background: var(--surface-hover);
+}
+
+.focus-popup__button:focus-visible {
+  outline: 2px solid var(--accent-side);
+  outline-offset: 2px;
+}
+
+.focus-popup__button--primary {
+  background: var(--accent-side);
+  color: var(--bg);
+  font-weight: 700;
+}
+
+.focus-popup__keys {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.4rem 0.9rem;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  color: var(--ink-muted);
+}

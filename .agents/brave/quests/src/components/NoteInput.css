@@ -1,0 +1,35 @@
+.note-input {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.note-input__field {
+  width: 100%;
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--surface-hover);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.note-input__field::placeholder {
+  color: var(--ink-muted);
+}
+
+.note-input__field:focus-visible {
+  outline: 2px solid var(--accent-side);
+  outline-offset: 2px;
+}
+
+.note-input__status {
+  min-height: 1em;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  letter-spacing: 0.05em;
+  color: var(--ink-muted);
+  text-align: left;
+}

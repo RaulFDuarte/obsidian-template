@@ -1,12 +1,14 @@
 // Respostas do YouTube no formato real (lockupViewModel, conferido contra uma playlist pública em
 // 2026-11-30), reduzidas ao que o parser usa e a cada atalho que a página tem (continuação de outra seção).
+// Duração por id quando o teste precisa de faixas ("" = ao vivo, sem duração); senão uma derivada do id.
+export const duracoes = {};
 export const lockup = (id, thumb) => ({
   lockupViewModel: {
     contentId: id,
     contentType: "LOCKUP_CONTENT_TYPE_VIDEO",
     contentImage: { thumbnailViewModel: {
       image: { sources: [{ url: `${thumb}?w=168`, width: 168 }, { url: `${thumb}?w=246`, width: 246 }] },
-      overlays: [{ thumbnailBottomOverlayViewModel: { badges: [{ thumbnailBadgeViewModel: { text: `${id.length}:0${id.length % 10}` } }] } }],
+      overlays: [{ thumbnailBottomOverlayViewModel: { badges: [{ thumbnailBadgeViewModel: { text: duracoes[id] ?? `${id.length}:0${id.length % 10}` } }] } }],
     } },
     metadata: { lockupMetadataViewModel: {
       title: { content: `Vídeo ${id}` },

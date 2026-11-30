@@ -1,0 +1,88 @@
+import type { Video } from '../watchLater.ts';
+import './WatchLaterColumn.css';
+
+export type WatchLaterView =
+  | { kind: 'loading' }
+  | { kind: 'unavailable'; reason: string }
+  | { kind: 'videos'; videos: Video[]; warning?: string };
+
+interface WatchLaterColumnProps {
+  view: WatchLaterView;
+  /** Index of the selected video, or -1 when this column isn't the active one. */
+  selected: number;
+  onSelect: (index: number) => void;
+  onOpen: (id: string) => void;
+  onRemove: (id: string) => void;
+  onRefresh: () => void;
+}
+
+/** "Assistir mais tarde" column: a few videos from YouTube's Watch Later.
+ * Presentational; which videos and what the keys do come from upstream
+ * (watchLater.ts, Home.tsx, App.tsx). */
+export function WatchLaterColumn({ view, selected, onSelect, onOpen, onRemove, onRefresh }: WatchLaterColumnProps) {
+  const label = <span className="watch-later__label">ASSISTIR MAIS TARDE</span>;
+
+  if (view.kind === 'loading') {
+    return (
+      <section className="watch-later watch-later--empty" aria-busy="true">
+        {label}
+        <p className="watch-later__empty-text">Lendo a lista do YouTube…</p>
+      </section>
+    );
+  }
+
+  if (view.kind === 'unavailable') {
+    return (
+      <section className="watch-later watch-later--empty">
+        {label}
+        <p className="watch-later__empty-text">{view.reason}</p>
+        <button type="button" className="watch-later__retry" onClick={onRefresh}>
+          <kbd>U</kbd> tentar de novo
+        </button>
+      </section>
+    );
+  }
+
+  if (view.videos.length === 0) {
+    return (
+      <section className="watch-later watch-later--empty">
+        {label}
+        <p className="watch-later__empty-text">Nada para ver agora.</p>
+      </section>
+    );
+  }
+
+  return (
+    <section className={`watch-later${selected >= 0 ? ' watch-later--active' : ''}`}>
+      {label}
+      {view.warning && (
+        <p className="watch-later__warning">
+          {view.warning} <kbd>U</kbd> tenta de novo.
+        </p>
+      )}
+      <ul className="watch-later__videos">
+        {view.videos.map((video, index) => (
+          <li
+            key={video.id}
+            className={`watch-later__video${index === selected ? ' watch-later__video--selected' : ''}`}
+            onMouseEnter={() => onSelect(index)}
+          >
+            <button type="button" className="watch-later__open" onClick={() => onOpen(video.id)}>
+              <span className="watch-later__thumb">
+                <img src={video.thumbnail} alt="" loading="lazy" />
+                {video.duration && <span className="watch-later__duration">{video.duration}</span>}
+              </span>
+              <span className="watch-later__text">
+                <span className="watch-later__title">{video.title}</span>
+                <span className="watch-later__channel">{video.channel}</span>
+              </span>
+            </button>
+            <button type="button" className="watch-later__remove" onClick={() => onRemove(video.id)}>
+              Remover
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

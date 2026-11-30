@@ -57,7 +57,7 @@ This vault is the private repo (`origin`) with data. `upstream` is the **public*
 
 ## Brave
 
-`.agents/brave/` syncs Brave tab groups with notes in `Prática/Tarefas/Brave/` (one note per group, `_Soltas_.md` for ungrouped tabs); details in `.agents/brave/README.md`. Edit those notes freely (add, remove or reorder link lines) and the service applies it to the browser. Removing a line closes the tab.
+`.agents/brave/` syncs Brave tab groups with notes in `Prática/Tarefas/Brave/` (one note per group, `_Soltas_.md` for ungrouped tabs); details in `.agents/brave/README.md`. Edit those notes freely (add, remove or reorder link lines) and the service applies it to the browser. Removing a line closes the tab. In `Prática/Projetos.md` the service owns the markers before each Brave task link: 🟢/⚪ (group open/closed) and `🏅n` (priority ranking from the Quests new tab, only for groups already compared; `prioridade:`/`ranking:` in the note). Leave them; they are not tags or Tasks priorities.
 
 ## Other rules
 

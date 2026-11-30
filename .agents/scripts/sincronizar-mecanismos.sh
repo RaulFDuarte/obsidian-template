@@ -44,8 +44,8 @@ if [ "${#EXCLUSOES[@]}" -gt 0 ]; then
 		if git cat-file -e "HEAD:$ex" 2>/dev/null; then
 			git restore --source=HEAD --staged --worktree -- "$ex" 2>/dev/null || true
 		else
-			git rm -q --cached --ignore-unmatch -- "$ex" >/dev/null 2>&1 || true
-			rm -f -- "$ex" 2>/dev/null || true
+			git rm -r -q --cached --ignore-unmatch -- "$ex" >/dev/null 2>&1 || true
+			rm -rf -- "$ex" 2>/dev/null || true
 		fi
 	done
 fi

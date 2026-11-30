@@ -1,0 +1,296 @@
+.backlog {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  text-align: center;
+}
+
+.backlog--empty {
+  flex: 1;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.backlog__label {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.2em;
+  color: var(--accent-side);
+}
+
+.backlog__done {
+  font-size: clamp(1.5rem, 4vw, 2.25rem);
+  font-weight: 700;
+  line-height: 1.15;
+  margin: 0.5rem 0 0;
+}
+
+.backlog__empty-text {
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--ink-muted);
+}
+
+.backlog__cards {
+  list-style: none;
+  margin: 1.5rem 0 0;
+  padding: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--row-gap, 0.6rem);
+  text-align: left;
+}
+
+.backlog__card {
+  position: relative;
+  min-height: var(--card-row, auto);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  border-radius: 0.75rem;
+  background: var(--surface);
+  border: 1px solid transparent;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.backlog__card--dragging {
+  opacity: 0.5;
+}
+
+.backlog__row {
+  display: flex;
+  align-items: center;
+}
+
+/* The one selection indicator of the home screen (cards, box, videos, block):
+   a bright outline. "In the box" is a different mark (gold stripe, below). */
+.backlog__card--selected {
+  background: var(--surface-hover);
+  outline: 2px solid var(--selection);
+  outline-offset: 2px;
+}
+
+.backlog__open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.6rem 1.1rem;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 0.75rem;
+}
+
+.backlog__open:focus-visible,
+.backlog__postpone:focus-visible {
+  outline: 2px solid var(--accent-side);
+  outline-offset: 2px;
+}
+
+/* One line each: the card height is fixed by the layout (Home.css). */
+.backlog__title,
+.backlog__motivation {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.backlog__title {
+  font-size: 1.05rem;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.backlog__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.05em;
+  color: var(--ink-muted);
+}
+
+.backlog__category {
+  color: var(--accent-side);
+  text-transform: uppercase;
+}
+
+.backlog__has-notes {
+  color: var(--ink);
+}
+
+/* Separator between meta parts, only where a part follows another. */
+.backlog__meta > * + *::before {
+  content: '·';
+  margin-right: 0.5rem;
+  color: var(--ink-muted);
+}
+
+.backlog__motivation {
+  font-size: 0.8rem;
+  font-style: italic;
+  color: var(--ink-muted);
+}
+
+.backlog__postpone {
+  flex: none;
+  margin-right: 0.9rem;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 0.3rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid var(--ink-muted);
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 150ms ease, background-color 150ms ease, color 150ms ease;
+}
+
+/* Visible where it can be used: on the selected card (keyboard or hover) or when tabbed to. */
+.backlog--active .backlog__card--selected .backlog__postpone,
+.backlog__postpone:focus-visible {
+  opacity: 1;
+}
+
+.backlog__postpone:hover {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.backlog__notes {
+  display: none;
+  list-style: none;
+  margin: 0;
+  padding: 0 1.1rem 0.9rem;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+.backlog__notes li + li {
+  margin-top: 0.3rem;
+}
+
+.backlog__card:hover .backlog__notes,
+.backlog__card--notes-open .backlog__notes {
+  display: block;
+}
+
+.backlog__note-at {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  color: var(--ink-muted);
+}
+
+/* --- Comparison box: a different accent (the main-quest gold) so it reads as
+   "a judgment in progress", apart from the side-quest teal of the column. */
+
+.backlog__box {
+  width: 100%;
+  margin-top: 1.5rem;
+  padding: 0.75rem;
+  border-radius: 1rem;
+  border: 1px solid var(--accent-main);
+  background: color-mix(in srgb, var(--accent-main) 7%, var(--bg));
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  text-align: left;
+}
+
+.backlog__box--confirmed {
+  border-style: dashed;
+}
+
+.backlog__box-label {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  color: var(--accent-main);
+  padding: 0 0.35rem;
+}
+
+.backlog__box-hint {
+  margin: 0;
+  padding: 1.1rem;
+  text-align: center;
+  font-size: 0.9rem;
+  color: var(--ink-muted);
+  border: 1px dashed var(--ink-muted);
+  border-radius: 0.75rem;
+}
+
+.backlog__cards--box {
+  margin: 0;
+}
+
+.backlog__card--boxed {
+  box-shadow: inset 3px 0 0 var(--accent-main);
+}
+
+.backlog__card--boxed .backlog__open {
+  cursor: grab;
+}
+
+.backlog__confirm {
+  align-self: flex-end;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 500;
+  padding: 0.45rem 0.9rem;
+  border-radius: 0.6rem;
+  border: none;
+  background: var(--accent-main);
+  color: var(--bg);
+  cursor: pointer;
+}
+
+.backlog__confirm:hover:not(:disabled) {
+  background: var(--accent-main-strong);
+}
+
+.backlog__confirm:disabled {
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: default;
+}
+
+.backlog__confirm:focus-visible {
+  outline: 2px solid var(--accent-main);
+  outline-offset: 2px;
+}
+
+.backlog__rank {
+  color: var(--ink-muted);
+}
+
+.backlog__delta {
+  flex: none;
+  margin-right: 1.1rem;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.backlog__delta--up {
+  color: var(--accent-side);
+}
+
+.backlog__delta--down {
+  color: var(--accent-down);
+}
+
+.backlog__delta--same {
+  color: var(--ink-muted);
+}

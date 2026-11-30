@@ -150,17 +150,21 @@ export const linkNota = (pasta, nome) => `[[${pasta}/${nome}|${nome}]]`;
 
 // Marcador antes do link da tarefa: mostra no Obsidian o que o serviço viu no navegador no último ciclo.
 export const MARCA_ESTADO = { aberto: "🟢", fechado: "⚪" };
-const MARCAS = new RegExp(`(?:${Object.values(MARCA_ESTADO).join("|")})\\s*`, "gu");
+// Posição no ranking de prioridade. Não é "#3": o plugin Tasks leria como tag, e as tags do vault
+// identificam épicos (as skills escolhem épico por tag).
+export const MARCA_RANKING = "🏅";
+const MARCAS = new RegExp(`(?:${Object.values(MARCA_ESTADO).join("|")}|${MARCA_RANKING}\\d+)\\s*`, "gu");
 
 /** Põe 🟢/⚪ antes do link de cada tarefa de grupo; `estados` mapeia nome da nota → "aberto" | "fechado". */
-export function marcarEstados(projetos, pasta, estados) {
+/** `estados` e `ranking` por nome de nota; marca só quem tem estado (🟢/⚪) e posição (🏅3). */
+export function marcarEstados(projetos, pasta, estados, ranking = {}) {
   const alvo = new RegExp(`^(\\s*- \\[.\\] )(.*?)(\\[\\[${esc(pasta)}/([^|\\]]+?)(?:\\.md)?(?:\\|[^\\]]*)?\\]\\].*)$`);
   return projetos.split("\n").map((l) => {
     const m = l.match(alvo);
     if (!m) return l;
-    const marca = MARCA_ESTADO[estados[m[4]]];
+    const marcas = [MARCA_ESTADO[estados[m[4]]], ranking[m[4]] && `${MARCA_RANKING}${ranking[m[4]]}`].filter(Boolean);
     const antes = m[2].replace(MARCAS, "");
-    return `${m[1]}${antes}${marca ? `${marca} ` : ""}${m[3]}`;
+    return `${m[1]}${antes}${marcas.map((x) => `${x} `).join("")}${m[3]}`;
   }).join("\n");
 }
 

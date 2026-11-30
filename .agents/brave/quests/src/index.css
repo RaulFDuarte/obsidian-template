@@ -1,0 +1,90 @@
+/**
+ * Design tokens for the Quests UI.
+ *
+ * Palette: a dusk/adventure-map dark theme rather than the generic
+ * cream+terracotta or near-black+neon defaults — gold marks Main Quests
+ * (treasure/priority), teal marks Side Quests, kept otherwise quiet.
+ *
+ * Type: Space Grotesk (display) for titles/buttons — geometric, a little
+ * game-UI in character without being skeuomorphic — paired with IBM Plex
+ * Mono for short status labels ("MAIN QUEST", queue pips), evoking a
+ * quest-log readout. Both are legible at small sizes, which matters for the
+ * eventual smartwatch port.
+ */
+:root {
+  color-scheme: dark;
+
+  --bg: #12141f;
+  --surface: #1c1f2e;
+  --surface-hover: #262a3d;
+  --ink: #edebfa;
+  --ink-muted: #8b8fa8;
+  --accent-main: #e8b84b;
+  --accent-main-strong: #f0c56a;
+  --accent-side: #4fb6a8;
+  --accent-down: #c4706a;
+  /* Keyboard selection on the home screen: brighter than any accent, so it never
+     reads as a category or state colour. */
+  --selection: #edebfa;
+
+  --font-display: 'Space Grotesk', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+.popup,
+.popup body,
+.popup #root {
+  height: auto;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-display);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Outside the extension there is no data: one line saying where to open it. */
+.app__outside {
+  margin: 0;
+  padding: 20vh 2rem 0;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+}
+
+/* Keyboard legend chips, shared by every screen (all of them are keyboard-first). */
+.keys kbd {
+  display: inline-block;
+  min-width: 1.4rem;
+  margin-right: 0.2rem;
+  padding: 0.1rem 0.35rem;
+  border: 1px solid var(--surface-hover);
+  border-bottom-width: 2px;
+  border-radius: 0.3rem;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  text-align: center;
+  color: var(--ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

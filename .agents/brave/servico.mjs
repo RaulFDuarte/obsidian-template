@@ -10,8 +10,12 @@ import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { lerLoja, pastaPerfil } from "./loja.mjs";
 import { SOLTAS, gerenciada, planejar } from "./modelo.mjs";
-import { acrescentarCaixa, adicionarTarefas, comCampos, comNotaDoGrupo, escreverNota, gravar, lerNota, concluirTarefa, marcarEstados, moverNaTarefa, renomearNaTarefa, statusTarefa } from "./notas.mjs";
-import { itensBacklog, lerAcao } from "./quests.mjs";
+import { acrescentarCaixa, adicionarTarefas, campo, comCampos, comNotaDoGrupo, escreverNota, gravar, lerNota, concluirTarefa, marcarEstados, moverNaTarefa, renomearNaTarefa, statusTarefa } from "./notas.mjs";
+import { ativa, gravarConfig, lerConfig, lerConfigEnviada } from "./config.mjs";
+import { lerAcao } from "./fontes/base.mjs";
+import { criarBacklog, criarFoco, rankings } from "./fontes/backlog.mjs";
+import { criarRotina } from "./fontes/rotina.mjs";
+import { criarYoutube } from "./fontes/youtube.mjs";
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const VAULT = process.env.FLOW_BRAVE_VAULT ?? path.resolve(AQUI, "../..");
@@ -34,8 +38,12 @@ const ESTADO = path.join(BASE_ESTADO, "flow-brave", `${hashVault}.json`);
 const TOCADOS = path.join(BASE_ESTADO, "flow-brave", `${hashVault}-tocados.json`);
 const FOCO = path.join(BASE_ESTADO, "flow-brave", `${hashVault}-foco.json`);
 const YOUTUBE = path.join(BASE_ESTADO, "flow-brave", `${hashVault}-youtube.json`);
+const ROTINA = path.join(BASE_ESTADO, "flow-brave", `${hashVault}-rotina.json`);
 // Removidos do "Assistir mais tarde" pelo Quests: registro só de leitura, fora da pasta sincronizada.
 const NOTA_YOUTUBE = path.join(PRATICA, "Tarefas", "YouTube WL.md");
+const NOTA_ROTINAS = path.join(PRATICA, "Rotinas.md");
+const HISTORICO_ROTINAS = path.join(VAULT, "Recursos", "Rotinas", "historico.csv");
+const CONFIG = path.join(VAULT, ".agents", "flow.config.json");
 const PERFIL = pastaPerfil();
 
 const manifesto = JSON.parse(fs.readFileSync(path.join(AQUI, "extension/manifest.json"), "utf8"));
@@ -191,106 +199,82 @@ function conferirFoco(grupos) {
   else if (!aberto && foco.visto) encerrarFoco(false).catch((e) => console.error("foco:", e));
 }
 
-// --- YouTube "Assistir mais tarde": a extensão lê com a sessão do usuário; aqui só o cache e o registro.
-const DIA = 24 * 60 * 60 * 1000;
-let youtube = (() => { try { return JSON.parse(fs.readFileSync(YOUTUBE, "utf8")); } catch { return { videos: [] }; } })();
-let lendoYoutube = null;
-
-// Motivos da extensão traduzidos para o que o usuário pode fazer (a página oferece "U tentar de novo").
-function motivoYoutube(motivo) {
-  if (/sem login/.test(motivo)) return "Entre na sua conta em youtube.com neste Brave.";
-  if (/sem resposta|desconectada/.test(motivo)) return "O Brave não respondeu (extensão desconectada ou YouTube lento).";
-  return `Não consegui ler a lista do YouTube: ${motivo}.`;
-}
-
 /** Extensão que ainda roda um service worker antigo: ela ignora os pedidos novos, sem erro nenhum. */
 function extensaoDesatualizada() {
   if (!conexao || versaoExtensao === null || versaoExtensao === manifesto.version) return null;
   return `A extensão no Brave está desatualizada (${versaoExtensao}; a atual é ${manifesto.version}). Recarregue-a em brave://extensions.`;
 }
 
-function atualizarYoutube() {
-  const velha = extensaoDesatualizada();
-  if (velha) {
-    youtube = { ...youtube, tentativaEm: Date.now(), erro: velha };
-    return Promise.resolve();
-  }
-  lendoYoutube ??= (async () => {
-    // Uma lista de 1000+ vídeos leva uns 15 s (100 por página); 2 minutos já é falha, não lentidão.
-    const r = await pedirExtensao({ tipo: "youtubeLer" }, 120000);
-    youtube = r.ok
-      ? { videos: r.videos, atualizadoEm: Date.now(), erro: null }
-      : { ...youtube, tentativaEm: Date.now(), erro: motivoYoutube(r.motivo) };
-    try { gravar(YOUTUBE, JSON.stringify(youtube)); } catch (e) { console.error("youtube:", e.message); }
-    console.log(r.ok ? `youtube: ${r.videos.length} vídeos` : `youtube falhou: ${r.motivo}`);
-  })().finally(() => { lendoYoutube = null; });
-  return lendoYoutube;
-}
-
-function listaYoutube() {
-  const velha = extensaoDesatualizada();
-  if (velha) return { videos: youtube.videos ?? [], atualizando: false, erro: velha };
-  // No máximo uma leitura por dia; se falhou, tenta de novo em 10 minutos, não a cada nova aba.
-  const velho = Date.now() - (youtube.atualizadoEm ?? 0) > DIA;
-  const esperar = Date.now() - (youtube.tentativaEm ?? 0) < 10 * 60000;
-  if (velho && !esperar && conexao) atualizarYoutube();
-  return { videos: youtube.videos ?? [], atualizando: !!lendoYoutube, erro: youtube.erro ?? null };
-}
-
-async function removerVideo(videoId) {
-  const video = (youtube.videos ?? []).find((v) => v.id === videoId);
-  if (!video) return { ok: false, motivo: "vídeo fora da lista" };
-  const r = await pedirExtensao({ tipo: "youtubeRemover", videoId });
-  if (!r.ok) return { ok: false, motivo: r.motivo };
-  youtube = { ...youtube, videos: youtube.videos.filter((v) => v.id !== videoId) };
-  try { gravar(YOUTUBE, JSON.stringify(youtube)); } catch {}
-  const quando = new Date();
-  const linha = `- ${hoje()} ${quando.toTimeString().slice(0, 5)} [${video.titulo.replace(/([\[\]])/g, "\\$1")}](${video.url}) - ${video.canal}`;
-  const atual = ler(NOTA_YOUTUBE, "# YouTube - Assistir mais tarde\n\nRemovidos da playlist pelo Quests (nova aba do Brave). Só registro: editar aqui não muda nada no YouTube.\n\n");
-  gravar(NOTA_YOUTUBE, `${atual.replace(/\n*$/, "\n")}${linha}\n`);
-  return { ok: true };
-}
-
 const agoraLocal = () => { const d = new Date(); return `${hoje()} ${d.toTimeString().slice(0, 5)}`; };
 
-async function acao(a) {
-  if (a.acao === "encerrar") return encerrarFoco(true);
-  if (a.acao === "irAoGrupo") {
-    const r = await irAoGrupo(a.id);
-    return { ok: true, avisos: r.ok ? [] : [`Não consegui abrir o grupo (${r.motivo}).`] };
-  }
-  if (a.acao === "nota") {
-    const ok = (await mudarNotas({ [a.id]: (n) => comNotaDoGrupo(n, a.texto, agoraLocal()) })) === 1;
-    return ok ? { ok: true } : { ok: false, motivo: "nota não encontrada" };
-  }
-  if (a.acao === "priorizar") {
-    const feitas = await mudarNotas(Object.fromEntries(Object.entries(a.prioridades).map(([id, p]) => [id, (n) => comCampos(n, { prioridade: p })])));
-    return { ok: feitas > 0, avisos: [] };
-  }
-  if (a.acao === "youtubeRemover") return removerVideo(a.videoId);
-  if (a.acao === "youtubeAtualizar") { await atualizarYoutube(); return { ok: !youtube.erro, avisos: youtube.erro ? [youtube.erro] : [] }; }
-  if (a.acao === "adiar") {
-    // Adiar não é mexer: sem registro, guarda o mtime de antes, senão a escrita da nota zeraria o "parado há".
-    const nota = tocados[a.id] == null && lerNotas().notas.find((n) => n.id === a.id);
-    if (nota) tocar(a.id, true, fs.statSync(path.join(PASTA, `${nota.arquivo}.md`)).mtimeMs);
-    const ok = await mudarNota(a.id, { revisar: a.revisar, adiamentos: a.adiamentos });
-    return ok ? { ok: true } : { ok: false, motivo: "nota não encontrada" };
-  }
-  // Abrir é o contrário de fugir da tarefa: zera a escada de adiamentos.
-  tocar(a.id, true);
-  await mudarNota(a.id, { revisar: null, adiamentos: null });
-  const nota = lerNotas().notas.find((n) => n.id === a.id);
-  mudarFoco({ id: a.id, titulo: nota?.arquivo ?? a.id, desde: new Date().toISOString(), visto: false });
-  const [grupo, som] = await Promise.all([irAoGrupo(a.id), pedirExtensao({ tipo: "brainfm" }, 40000)]);
+// --- Fontes da nova aba (Quests): uma por seção, mais o foco. O que mexe no Brave fica aqui e chega a elas
+// como funções; os dados e a validação das ações ficam em fontes/.
+
+/** Abrir é o contrário de fugir da tarefa: zera a escada de adiamentos, inicia o foco e o brain.fm. */
+async function abrirItem(id) {
+  tocar(id, true);
+  await mudarNota(id, { revisar: null, adiamentos: null });
+  const nota = lerNotas().notas.find((n) => n.id === id);
+  mudarFoco({ id, titulo: nota?.arquivo ?? id, desde: new Date().toISOString(), visto: false });
+  const [grupo, som] = await Promise.all([irAoGrupo(id), pedirExtensao({ tipo: "brainfm" }, 40000)]);
   const avisos = [];
   if (!grupo.ok) avisos.push(`Não consegui abrir o grupo (${grupo.motivo}).`);
   if (!som.ok) avisos.push(`brain.fm: ${som.motivo}.`);
   return { ok: true, avisos };
 }
 
-function backlog() {
-  const mtime = (n) => { try { return fs.statSync(path.join(PASTA, `${n.arquivo}.md`)).mtimeMs; } catch { return Date.now(); } };
-  return { itens: itensBacklog(lerNotas().notas, tocados, mtime), foco: focoPublico() };
+const FONTES = Object.fromEntries([
+  criarFoco({
+    foco: focoPublico,
+    encerrar: () => encerrarFoco(true),
+    async irAoGrupo(id) {
+      const r = await irAoGrupo(id);
+      return { ok: true, avisos: r.ok ? [] : [`Não consegui abrir o grupo (${r.motivo}).`] };
+    },
+  }),
+  criarBacklog({
+    notas: () => lerNotas().notas,
+    tocados: () => tocados,
+    mtime: (n) => { try { return fs.statSync(path.join(PASTA, `${n.arquivo}.md`)).mtimeMs; } catch { return Date.now(); } },
+    abrir: abrirItem,
+    async adiar({ id, revisar, adiamentos }) {
+      // Adiar não é mexer: sem registro, guarda o mtime de antes, senão a escrita da nota zeraria o "parado há".
+      const nota = tocados[id] == null && lerNotas().notas.find((n) => n.id === id);
+      if (nota) tocar(id, true, fs.statSync(path.join(PASTA, `${nota.arquivo}.md`)).mtimeMs);
+      const ok = await mudarNota(id, { revisar, adiamentos });
+      return ok ? { ok: true } : { ok: false, motivo: "nota não encontrada" };
+    },
+    async nota({ id, texto }) {
+      const ok = (await mudarNotas({ [id]: (n) => comNotaDoGrupo(n, texto, agoraLocal()) })) === 1;
+      return ok ? { ok: true } : { ok: false, motivo: "nota não encontrada" };
+    },
+    async priorizar({ prioridades }) {
+      const feitas = await mudarNotas(Object.fromEntries(Object.entries(prioridades).map(([id, p]) => [id, (n) => comCampos(n, { prioridade: p })])));
+      agendar(0); // o ciclo atualiza `ranking:` e o 🏅 de Projetos agora, não em até um minuto
+      return { ok: feitas > 0, avisos: [] };
+    },
+  }),
+  criarYoutube({
+    pedirExtensao: (m, ms) => pedirExtensao(m, ms),
+    conectado: () => !!conexao,
+    desatualizada: extensaoDesatualizada,
+    cache: YOUTUBE,
+    registro: NOTA_YOUTUBE,
+    agoraLocal,
+  }),
+  criarRotina({
+    nota: NOTA_ROTINAS,
+    historico: HISTORICO_ROTINAS,
+    estado: ROTINA,
+    hoje: () => hoje(),
+    hora: () => new Date().toTimeString().slice(0, 5),
+  }),
+].map((f) => [f.id, f]));
+
+/** Fonte de uma rota, se existe e não foi desligada na config. O foco não se desliga. */
+function fonteAtiva(id) {
+  const f = Object.hasOwn(FONTES, id) ? FONTES[id] : null;
+  return f && (id === "foco" || ativa(lerConfig(CONFIG), id)) ? f : null;
 }
 
 /** Nome livre em `pasta`: o próprio, ou com sufixo " (2)", " (3)"... */
@@ -366,6 +350,26 @@ let versaoExtensao = null;
 let conexao = null, snap = null, rodando = false, pendente = false, seq = 0;
 const esperando = new Map();
 
+/**
+ * Mantém `ranking:` nas notas comparadas (a fonte de verdade é `prioridade:`, o Elo) e devolve a posição
+ * por nome de nota, para o 🏅 de Projetos. Só grava as notas cuja posição mudou: cada gravação vira um
+ * commit do obsidian-git. Roda dentro do ciclo, depois das gravações dele.
+ */
+function sincronizarRankings() {
+  const { notas } = lerNotas();
+  const posicao = rankings(notas);
+  const porArquivo = {};
+  for (const n of notas) {
+    if (n.conflito) continue;
+    const r = posicao.get(n.id);
+    if (r) porArquivo[n.arquivo] = r;
+    const atual = campo(n, "ranking");
+    if (atual === (r ? String(r) : "")) continue;
+    gravar(path.join(PASTA, `${n.arquivo}.md`), escreverNota(comCampos(n, { ranking: r ?? null })));
+  }
+  return porArquivo;
+}
+
 function lerNotas() {
   const notas = [];
   let soltas = null, conflito = false;
@@ -430,7 +434,7 @@ async function ciclo() {
     p = adicionarTarefas(p, REL, plano.novasTarefas);
     p = arquivar(plano, p);
     const estados = Object.fromEntries(Object.values(plano.novoEstado.grupos ?? {}).map((g) => [g.arquivo, g.estado]));
-    p = marcarEstados(p, REL, estados);
+    p = marcarEstados(p, REL, estados, sincronizarRankings());
     p = marcarEstados(p, REL_ARQUIVO, {}); // nota arquivada não tem grupo: 🟢/⚪ de antes ficaria mentindo
     if (p !== projetos) gravar(PROJETOS, p);
 
@@ -470,25 +474,42 @@ function responder(res, status, corpo) {
   res.end(corpo === undefined ? "" : JSON.stringify(corpo));
 }
 
+class CorpoGrande extends Error {}
+
+/** Corpo JSON do pedido, ou null se não for JSON. Acima de 20 KB, recusa (413). */
+async function lerCorpo(req) {
+  let texto = "";
+  for await (const parte of req) { texto += parte; if (texto.length > 20000) throw new CorpoGrande(); }
+  try { return JSON.parse(texto); } catch { return null; }
+}
+
 const servidor = http.createServer(async (req, res) => {
   if (req.headers.origin !== ORIGEM) return responder(res, 403, { ok: false, motivo: "origem recusada" });
   if (req.method === "OPTIONS") return responder(res, 204);
   try {
-    if (req.method === "GET" && req.url === "/quests") return responder(res, 200, backlog());
-    if (req.method === "GET" && req.url === "/foco") return responder(res, 200, { foco: focoPublico() });
-    if (req.method === "GET" && req.url === "/youtube") return responder(res, 200, listaYoutube());
-    if (req.method === "POST" && req.url === "/acao") {
-      let texto = "";
-      for await (const parte of req) { texto += parte; if (texto.length > 20000) return responder(res, 413, { ok: false }); }
-      let corpo = null;
-      try { corpo = JSON.parse(texto); } catch {}
-      const a = lerAcao(corpo);
+    const [, rota, id] = req.url.match(/^\/(secao|acao|config)(?:\/([\w-]+))?$/) ?? [];
+    if (rota === "config" && id === undefined) {
+      if (req.method === "GET") return responder(res, 200, lerConfig(CONFIG));
+      if (req.method === "POST") {
+        const config = lerConfigEnviada(await lerCorpo(req));
+        if (!config) return responder(res, 400, { ok: false, motivo: "config inválida" });
+        gravarConfig(CONFIG, config);
+        console.log(`config: ${config.secoes.map((s) => `${s.id}${s.ativa ? "" : " (inativa)"}`).join(", ")}`);
+        return responder(res, 200, { ok: true });
+      }
+    }
+    const fonte = id && rota !== "config" ? fonteAtiva(id) : null;
+    if (id && !fonte) return responder(res, 404, { ok: false, motivo: "seção inexistente ou desativada" });
+    if (rota === "secao" && req.method === "GET") return responder(res, 200, await fonte.dados());
+    if (rota === "acao" && req.method === "POST") {
+      const a = lerAcao(fonte, await lerCorpo(req));
       if (!a) return responder(res, 400, { ok: false, motivo: "ação inválida" });
-      console.log(`quests: ${a.acao} ${a.id}`);
-      return responder(res, 200, await acao(a));
+      console.log(`quests: ${fonte.id} ${a.nome}${a.parametros.id ? ` ${a.parametros.id}` : ""}`);
+      return responder(res, 200, await a.fazer(a.parametros));
     }
     responder(res, 404, { ok: false });
   } catch (e) {
+    if (e instanceof CorpoGrande) return responder(res, 413, { ok: false });
     console.error("quests falhou:", e);
     responder(res, 500, { ok: false, motivo: "erro no serviço" });
   }
@@ -526,3 +547,8 @@ wss.on("connection", (ws) => {
 const interessa = (f) => f?.endsWith(".md") && !f.startsWith(".");
 fs.watch(PASTA, (_, f) => { if (interessa(f)) agendar(3000); });
 fs.watch(PRATICA, (_, f) => { if (f === "Projetos.md") agendar(3000); });
+
+// Virada do dia da rotina mesmo sem nova aba aberta: o histórico não depende de usar o Brave no dia seguinte.
+const virarDia = () => { try { FONTES.rotina.virarDia(); } catch (e) { console.error("rotina:", e.message); } };
+virarDia();
+setInterval(virarDia, 60000);

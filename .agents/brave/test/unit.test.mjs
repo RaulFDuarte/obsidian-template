@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mesclar, nomeArquivo, planejar } from "../modelo.mjs";
 import { acrescentarCaixa, adicionarTarefas, campo, comCampos, comNotaDoGrupo, notasDoGrupo, concluirTarefa, escreverNota, lerNota, marcarEstados, moverNaTarefa, renomearNaTarefa, statusTarefa } from "../notas.mjs";
-import { itensBacklog, lerAcao } from "../quests.mjs";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { lerConfig, lerConfigEnviada, gravarConfig, normalizar } from "../config.mjs";
+import { comCache, lerAcao } from "../fontes/base.mjs";
+import { criarBacklog, criarFoco, itensBacklog, rankings } from "../fontes/backlog.mjs";
+import { criarRotina, lerRotinas, linhasHistorico, marcarNaRotina, ultimasVezes, zerarRotina } from "../fontes/rotina.mjs";
+import { criarYoutube } from "../fontes/youtube.mjs";
 import { extrairInicial, extrairVideos } from "../extension/youtube.js";
 import { continuacao, paginaInicial } from "./youtube-falso.mjs";
 
@@ -191,21 +198,177 @@ test("backlog: só notas vivas, campos do frontmatter e tocado com recuo para o 
     { id: "y", titulo: "Outro", categoria: null, motivo: "porque sim", revisar: null, adiamentos: 0, prioridade: 1500, notas: [], tocadoEm: "2026-11-01T00:00:00.000Z" },
   ]);
 });
-test("ação: só formatos válidos passam", () => {
-  assert.deepEqual(lerAcao({ acao: "abrir", id: "x" }), { acao: "abrir", id: "x" });
-  assert.deepEqual(lerAcao({ acao: "adiar", id: "x", revisar: "2026-12-02", adiamentos: 1 }), { acao: "adiar", id: "x", revisar: "2026-12-02", adiamentos: 1 });
-  assert.equal(lerAcao({ acao: "adiar", id: "x", revisar: "2026-12-02\nestado: apagado", adiamentos: 1 }), null);
-  assert.equal(lerAcao({ acao: "adiar", id: "x", revisar: "2026-12-02", adiamentos: 0 }), null);
-  assert.equal(lerAcao({ acao: "arquivar", id: "x" }), null);
-  assert.deepEqual(lerAcao({ acao: "nota", id: "x", texto: " linha 1\nlinha 2 " }), { acao: "nota", id: "x", texto: "linha 1 linha 2" });
-  assert.equal(lerAcao({ acao: "nota", id: "x", texto: "   " }), null);
-  assert.deepEqual(lerAcao({ acao: "priorizar", prioridades: { a: 1516, b: 1484 } }), { acao: "priorizar", prioridades: { a: 1516, b: 1484 } });
-  assert.equal(lerAcao({ acao: "priorizar", prioridades: { a: "1516\nestado: apagado" } }), null);
-  assert.equal(lerAcao({ acao: "priorizar", prioridades: { "a\nb": 1 } }), null);
-  assert.deepEqual(lerAcao({ acao: "youtubeRemover", videoId: "fOT0BUpITw8" }), { acao: "youtubeRemover", videoId: "fOT0BUpITw8" });
-  assert.equal(lerAcao({ acao: "youtubeRemover", videoId: "../x" }), null);
-  assert.deepEqual(lerAcao({ acao: "encerrar" }), { acao: "encerrar" });
-  assert.equal(lerAcao(null), null);
+test("ação: cada fonte valida as próprias, só formatos válidos passam", () => {
+  const eco = (p) => p;
+  const backlog = criarBacklog({ abrir: eco, adiar: eco, nota: eco, priorizar: eco });
+  const foco = criarFoco({ encerrar: eco, irAoGrupo: eco });
+  const youtube = criarYoutube({ cache: null, conectado: () => false, desatualizada: () => null });
+  const ler = (fonte, c) => lerAcao(fonte, c)?.parametros ?? null;
+  assert.deepEqual(ler(backlog, { acao: "abrir", id: "x" }), { id: "x" });
+  assert.deepEqual(ler(backlog, { acao: "adiar", id: "x", revisar: "2026-12-02", adiamentos: 1 }), { id: "x", revisar: "2026-12-02", adiamentos: 1 });
+  assert.equal(ler(backlog, { acao: "adiar", id: "x", revisar: "2026-12-02\nestado: apagado", adiamentos: 1 }), null);
+  assert.equal(ler(backlog, { acao: "adiar", id: "x", revisar: "2026-12-02", adiamentos: 0 }), null);
+  assert.equal(ler(backlog, { acao: "arquivar", id: "x" }), null);
+  assert.equal(ler(backlog, { acao: "toString", id: "x" }), null); // nada de herdar do Object
+  assert.equal(ler(backlog, { acao: "encerrar" }), null); // ação de outra fonte
+  assert.deepEqual(ler(backlog, { acao: "nota", id: "x", texto: " linha 1\nlinha 2 " }), { id: "x", texto: "linha 1 linha 2" });
+  assert.equal(ler(backlog, { acao: "nota", id: "x", texto: "   " }), null);
+  assert.deepEqual(ler(backlog, { acao: "priorizar", prioridades: { a: 1516, b: 1484 } }), { prioridades: { a: 1516, b: 1484 } });
+  assert.equal(ler(backlog, { acao: "priorizar", prioridades: { a: "1516\nestado: apagado" } }), null);
+  assert.equal(ler(backlog, { acao: "priorizar", prioridades: { "a\nb": 1 } }), null);
+  assert.deepEqual(ler(youtube, { acao: "remover", videoId: "fOT0BUpITw8" }), { videoId: "fOT0BUpITw8" });
+  assert.equal(ler(youtube, { acao: "remover", videoId: "../x" }), null);
+  assert.deepEqual(ler(foco, { acao: "encerrar" }), {});
+  assert.equal(ler(foco, null), null);
+});
+
+test("cache: responde na hora, busca em segundo plano quando velho e espera depois de falhar", async () => {
+  let agora = 0, chamadas = 0, falhar = false;
+  const c = comCache({
+    validade: 100, esperaErro: 50, vazio: { n: 0 }, agora: () => agora,
+    buscar: async () => { chamadas++; if (falhar) throw new Error("caiu"); return { n: chamadas }; },
+  });
+  assert.deepEqual(c.ler(), { valor: { n: 0 }, atualizando: true, erro: null });
+  await c.atualizar();
+  assert.deepEqual(c.ler(), { valor: { n: 1 }, atualizando: false, erro: null });
+  agora = 150; falhar = true;
+  c.ler();
+  await c.atualizar();
+  assert.deepEqual(c.ler(), { valor: { n: 1 }, atualizando: false, erro: "caiu" }); // mantém o último valor
+  assert.equal(chamadas, 2); // dentro da espera, não tenta de novo
+  agora = 250; falhar = false;
+  c.ler();
+  await c.atualizar();
+  assert.deepEqual(c.ler().valor, { n: 3 });
+  c.mudar((v) => ({ n: v.n + 10 }));
+  assert.deepEqual(c.atual(), { n: 13 });
+});
+
+const ROTINAS = `# Rotinas
+
+Exemplo fora de bloco não conta:
+- [x] Nada
+
+## Almoço 12:00
+- [ ] Beber água ⭐
+- [x] Arrumar a cama
+- [?] Duolingo
+- [>] Alongar por 5 minutos (motivo:: Corpo solto = mais energia)
+
+### Curto (reunião)
+- Beber água
+- Inexistente
+
+## Noite 7:30
+- [-] Ler, com calma
+
+## Outra seção
+- [ ] Também não conta
+`;
+
+test("rotina: blocos, tarefas, estados, variantes e motivo", () => {
+  const [almoco, noite, ...resto] = lerRotinas(ROTINAS);
+  assert.equal(resto.length, 0);
+  assert.deepEqual({ ...almoco, tarefas: almoco.tarefas.map(({ linha, ...t }) => t) }, {
+    id: "almoco", titulo: "Almoço", horario: "12:00",
+    tarefas: [
+      { id: "beber-agua", titulo: "Beber água", principal: true, motivo: null, status: "pendente" },
+      { id: "arrumar-a-cama", titulo: "Arrumar a cama", principal: false, motivo: null, status: "feita" },
+      { id: "duolingo", titulo: "Duolingo", principal: false, motivo: null, status: "aguardando" },
+      { id: "alongar-por-5-minutos", titulo: "Alongar por 5 minutos", principal: false, motivo: "Corpo solto = mais energia", status: "adiada" },
+    ],
+    variantes: [
+      { id: "completa", titulo: "Completa", tarefas: ["beber-agua", "arrumar-a-cama", "duolingo", "alongar-por-5-minutos"] },
+      { id: "curto-reuniao", titulo: "Curto (reunião)", tarefas: ["beber-agua"] },
+    ],
+  });
+  assert.equal(noite.horario, "07:30");
+  assert.equal(noite.tarefas[0].status, "pulada");
+});
+
+test("rotina: marcar troca só o estado, zerar mantém quem aguarda", () => {
+  const marcado = marcarNaRotina(ROTINAS, "almoco", "beber-agua", "feita");
+  assert.ok(marcado.includes("- [x] Beber água ⭐\n"));
+  assert.equal(marcarNaRotina(ROTINAS, "almoco", "nada", "feita"), null);
+  assert.equal(marcarNaRotina(ROTINAS, "outra-secao", "tambem-nao-conta", "feita"), null);
+  const zerado = zerarRotina(marcado);
+  assert.deepEqual(lerRotinas(zerado).flatMap((b) => b.tarefas.map((t) => t.status)), ["pendente", "pendente", "aguardando", "pendente", "pendente"]);
+  assert.ok(zerado.includes("- [x] Nada")); // fora de bloco, intocado
+  assert.equal(zerado.replace(/\[[ x>?-]\]/g, ""), marcado.replace(/\[[ x>?-]\]/g, "")); // o resto da nota não muda
+
+  // Marcada pelo Obsidian com o plugin Tasks: a data de conclusão não entra no título e sai ao zerar.
+  const peloTasks = ROTINAS.replace("- [ ] Beber água ⭐", "- [x] Beber água ⭐ ✅ 2026-11-30");
+  assert.deepEqual(lerRotinas(peloTasks)[0].tarefas[0], { id: "beber-agua", titulo: "Beber água", principal: true, motivo: null, status: "feita", linha: 6 });
+  assert.ok(zerarRotina(peloTasks).includes("- [ ] Beber água ⭐\n"));
+  assert.ok(marcarNaRotina(peloTasks, "almoco", "beber-agua", "pendente").includes("- [ ] Beber água ⭐\n"));
+  assert.equal(marcarNaRotina(peloTasks, "almoco", "beber-agua", "feita"), peloTasks); // já feita: nada muda
+});
+
+test("rotina: histórico da variante ativa, feitas fora dela, CSV escapado e última vez", () => {
+  const blocos = lerRotinas(marcarNaRotina(ROTINAS, "noite", "ler-com-calma", "feita"));
+  const linhas = linhasHistorico(blocos, "2026-11-30", { almoco: "curto-reuniao" }, { "noite/ler-com-calma": "22:10" });
+  assert.deepEqual(linhas, [
+    "2026-11-30,Almoço,Curto (reunião),Beber água,0,",
+    "2026-11-30,Almoço,Curto (reunião),Arrumar a cama,1,",
+    '2026-11-30,Noite,Completa,"Ler, com calma",1,22:10',
+  ]);
+  const csv = ["data,bloco,variante,tarefa,concluida,hora", ...linhas, '2026-11-28,Noite,Completa,"Ler, com calma",1,', "2026-12-01,Noite,Completa,\"Ler, com calma\",0,"].join("\n");
+  assert.deepEqual(ultimasVezes(csv), { "Almoço/Arrumar a cama": "2026-11-30", "Noite/Ler, com calma": "2026-11-30" });
+});
+
+test("rotina: virada do dia grava o histórico, zera a nota e só uma vez", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rotina-"));
+  const ctx = { nota: `${dir}/Rotinas.md`, historico: `${dir}/R/historico.csv`, estado: `${dir}/estado.json`, hoje: () => dia, hora: () => "12:05" };
+  let dia = "2026-11-30";
+  const r = criarRotina(ctx);
+  assert.deepEqual(r.dados(), { existe: false, blocos: [] });
+  fs.writeFileSync(ctx.nota, ROTINAS);
+  assert.deepEqual(lerAcao(r, { acao: "marcar", bloco: "almoco", tarefa: "beber-agua", status: "feita" })?.parametros, { bloco: "almoco", tarefa: "beber-agua", status: "feita" });
+  assert.equal(lerAcao(r, { acao: "marcar", bloco: "almoco", tarefa: "beber-agua", status: "x" }), null);
+  assert.deepEqual(r.acoes.marcar.fazer({ bloco: "almoco", tarefa: "beber-agua", status: "feita" }), { ok: true });
+  assert.deepEqual(r.acoes.variante.fazer({ bloco: "almoco", variante: "curto-reuniao" }), { ok: true });
+  assert.equal(r.acoes.variante.fazer({ bloco: "almoco", variante: "nenhuma" }).ok, false);
+  const hoje = r.dados().blocos[0];
+  assert.equal(hoje.variante, "curto-reuniao");
+  assert.equal(hoje.tarefas[0].ultimaVez, "2026-11-30");
+  dia = "2026-12-01";
+  const amanha = r.dados().blocos[0];
+  assert.equal(amanha.variante, "completa");
+  assert.deepEqual(amanha.tarefas.map((t) => t.status), ["pendente", "pendente", "aguardando", "pendente"]);
+  assert.equal(amanha.tarefas[0].ultimaVez, "2026-11-30");
+  const historico = fs.readFileSync(ctx.historico, "utf8");
+  assert.equal(historico, "data,bloco,variante,tarefa,concluida,hora\n2026-11-30,Almoço,Curto (reunião),Beber água,1,12:05\n2026-11-30,Almoço,Curto (reunião),Arrumar a cama,1,\n2026-11-30,Noite,Completa,\"Ler, com calma\",0,\n");
+  r.virarDia();
+  assert.equal(fs.readFileSync(ctx.historico, "utf8"), historico);
+  fs.rmSync(dir, { recursive: true });
+});
+
+test("config: seções conhecidas uma vez, as novas entram ativas no fim, apps validados", () => {
+  assert.deepEqual(normalizar(), { secoes: [{ id: "rotina", ativa: true }, { id: "backlog", ativa: true }, { id: "youtube", ativa: true }], apps: [] });
+  assert.deepEqual(normalizar({ secoes: [{ id: "youtube", ativa: false }, { id: "x" }, { id: "youtube" }], apps: [{ nome: " A ", url: "https://a.b" }, { nome: "js", url: "javascript:alert(1)" }] }), {
+    secoes: [{ id: "youtube", ativa: false }, { id: "rotina", ativa: true }, { id: "backlog", ativa: true }],
+    apps: [{ nome: "A", url: "https://a.b" }],
+  });
+  const ok = { secoes: [{ id: "backlog", ativa: true }, { id: "rotina", ativa: false }, { id: "youtube", ativa: true }], apps: [] };
+  assert.deepEqual(lerConfigEnviada(ok), ok);
+  assert.equal(lerConfigEnviada({ ...ok, secoes: ok.secoes.slice(1) }), null);
+  assert.equal(lerConfigEnviada({ ...ok, secoes: [...ok.secoes.slice(1), ok.secoes[1]] }), null);
+  assert.equal(lerConfigEnviada({ ...ok, apps: [{ nome: "x", url: "file:///etc/passwd" }] }), null);
+  assert.equal(lerConfigEnviada({ ...ok, secoes: [{ id: "backlog", ativa: "sim" }, ...ok.secoes.slice(1)] }), null);
+});
+
+test("config: gravar preserva as outras chaves e recusa arquivo ilegível", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "config-"));
+  const f = `${dir}/flow.config.json`;
+  fs.writeFileSync(f, JSON.stringify({ weekStart: "mon", brave: { apps: [] } }));
+  const cfg = normalizar({ secoes: [{ id: "youtube", ativa: false }] });
+  gravarConfig(f, cfg);
+  assert.deepEqual(JSON.parse(fs.readFileSync(f, "utf8")), { weekStart: "mon", brave: cfg });
+  assert.deepEqual(lerConfig(f), cfg);
+  fs.writeFileSync(f, "{ quebrado");
+  assert.throws(() => gravarConfig(f, cfg));
+  assert.equal(fs.readFileSync(f, "utf8"), "{ quebrado");
+  fs.rmSync(dir, { recursive: true });
 });
 
 test("notas do grupo: seção própria, preservada e nunca lida como aba", () => {
@@ -243,4 +406,17 @@ test("youtube: página inicial, continuação certa e campos do vídeo", () => {
   assert.deepEqual(p2.videos.map((v) => v.id), ["cccccc3"]);
   assert.equal(p2.continuacao, null);
   assert.equal(extrairInicial(paginaInicial([], null, thumb, false)).cfg.logado, false);
+});
+
+test("ranking: posição só dos comparados, empates dividem, mortos não contam", () => {
+  const n = (id, estado, prioridade) => ({ id, estado, extras: prioridade == null ? [] : [`prioridade: ${prioridade}`] });
+  const r = rankings([n("a", "aberto", 1531), n("b", "fechado", 1469), n("c", "aberto"), n("d", "aberto", 1531), n("e", "concluido", 1900)]);
+  assert.deepEqual(Object.fromEntries(r), { a: 1, d: 1, b: 4 }); // c (1500, nunca comparado) fica à frente de b, sem posição própria
+});
+test("Projetos: 🏅 com a posição depois do estado, trocada no lugar e sem virar tag", () => {
+  const p = "- [ ] [[P/B/Kiro|Kiro]] #estudo\n- [ ] 🟢 🏅9 [[P/B/Delta|Delta]]\n- [ ] [[P/B/Novo|Novo]]";
+  const r = marcarEstados(p, "P/B", { Kiro: "aberto", Delta: "fechado", Novo: "aberto" }, { Kiro: 3, Delta: 1 });
+  assert.equal(r, "- [ ] 🟢 🏅3 [[P/B/Kiro|Kiro]] #estudo\n- [ ] ⚪ 🏅1 [[P/B/Delta|Delta]]\n- [ ] 🟢 [[P/B/Novo|Novo]]");
+  assert.equal(marcarEstados(r, "P/B", { Kiro: "aberto", Delta: "fechado", Novo: "aberto" }, { Kiro: 3, Delta: 1 }), r);
+  assert.ok(!/#\d/.test(r));
 });

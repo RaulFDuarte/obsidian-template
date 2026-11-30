@@ -1,0 +1,71 @@
+/* One scrolling page: active block (if any) on top, then backlog | watch later. */
+.home {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 2rem 2rem;
+}
+
+/* Dashboard is built to fill a screen on its own; here it shares one. */
+.home__block {
+  width: 100%;
+}
+
+.home__columns {
+  width: 100%;
+  max-width: 64rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3rem;
+  align-items: start;
+  padding-top: 3rem;
+  /* Both columns end at the same line: 7 backlog cards take exactly the
+     height of 6 videos. A video row is fixed by its thumbnail (7.5rem wide,
+     16:9, plus padding and border); the card row is derived from it. */
+  --row-gap: 0.6rem;
+  --video-row: calc(7.5rem * 9 / 16 + 1.2rem + 2px);
+  --card-row: calc((6 * var(--video-row) - var(--row-gap)) / 7);
+}
+
+/* A section turned off in the config leaves one column: centered, at a column's width. */
+.home__columns:has(> :only-child) {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 32rem;
+}
+
+/* Columns alone on the page start at a fixed offset, not vertically centered:
+   centering made everything jump up whenever the comparison box grew the column. */
+.home__columns:first-child {
+  margin-top: 10vh;
+}
+
+.home__keys {
+  margin: 2rem 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem 1.25rem;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--ink-muted);
+  padding-bottom: 8vh;
+}
+
+.home__notice {
+  margin: 0 0 2rem;
+  max-width: 40ch;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.05em;
+  color: var(--ink-muted);
+}
+
+@media (max-width: 52rem) {
+  .home__columns {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 32rem;
+  }
+}
+

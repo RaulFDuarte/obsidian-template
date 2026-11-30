@@ -1,0 +1,142 @@
+.quest-screen {
+  position: relative;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5rem;
+  padding: 2rem;
+  text-align: center;
+}
+
+.quest-screen__pips {
+  position: absolute;
+  top: 2rem;
+  display: flex;
+  gap: 0.4rem;
+}
+
+.quest-screen__pip {
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 999px;
+  background: transparent;
+  border: 1px solid var(--ink-muted);
+}
+
+.quest-screen__pip--done {
+  background: var(--ink-muted);
+}
+
+.quest-screen__pip--current {
+  background: var(--accent-main);
+  border-color: var(--accent-main);
+}
+
+.quest-screen--side .quest-screen__pip--current {
+  background: var(--accent-side);
+  border-color: var(--accent-side);
+}
+
+.quest-screen__type {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.2em;
+  color: var(--accent-main);
+}
+
+.quest-screen--side .quest-screen__type {
+  color: var(--accent-side);
+}
+
+.quest-screen__title {
+  font-size: clamp(1.75rem, 6vw, 3rem);
+  font-weight: 700;
+  line-height: 1.15;
+  margin: 0;
+  max-width: 20ch;
+}
+
+.quest-screen__timer {
+  font-family: var(--font-mono);
+  font-size: 1.25rem;
+  letter-spacing: 0.1em;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.quest-screen__motivation {
+  font-size: 0.9rem;
+  font-style: italic;
+  color: var(--ink-muted);
+  max-width: 28ch;
+  margin: 0;
+}
+
+.quest-screen__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+  max-width: 22rem;
+  margin-top: 1rem;
+}
+
+.quest-screen__button {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 500;
+  padding: 0.9rem 1.5rem;
+  border-radius: 0.75rem;
+  border: 1px solid transparent;
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+.quest-screen__button:hover {
+  background: var(--surface-hover);
+}
+
+.quest-screen__button:focus-visible {
+  outline: 2px solid var(--accent-main);
+  outline-offset: 2px;
+}
+
+.quest-screen__button--primary {
+  background: var(--accent-main);
+  color: var(--bg);
+  font-weight: 700;
+}
+
+.quest-screen__button--primary:hover {
+  background: var(--accent-main-strong);
+}
+
+.quest-screen--side .quest-screen__button--primary {
+  background: var(--accent-side);
+}
+
+.quest-screen__button--ghost {
+  background: transparent;
+  border-color: var(--ink-muted);
+  color: var(--ink-muted);
+}
+
+.quest-screen__button--ghost:hover {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.quest-screen__notice {
+  position: absolute;
+  bottom: 2rem;
+  margin: 0;
+  max-width: 36ch;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.05em;
+  color: var(--ink-muted);
+}

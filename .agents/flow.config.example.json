@@ -3,5 +3,13 @@
   "workdays": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
   "agent": "claude",
   "jira": false,
-  "modelo": { "claude": "haiku", "kiro": "" }
+  "modelo": { "claude": "haiku", "kiro": "" },
+  "brave": {
+    "secoes": [
+      { "id": "rotina", "ativa": true },
+      { "id": "backlog", "ativa": true },
+      { "id": "youtube", "ativa": true }
+    ],
+    "apps": []
+  }
 }

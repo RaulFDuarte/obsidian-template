@@ -1,0 +1,276 @@
+.dashboard {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 3rem 2rem 2rem;
+  text-align: center;
+}
+
+.dashboard__label {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.2em;
+  color: var(--accent-main);
+}
+
+.dashboard__label--secondary {
+  color: var(--ink-muted);
+  margin: 1.5rem 0 0.75rem;
+}
+
+.dashboard__title {
+  font-size: clamp(1.5rem, 5vw, 2.25rem);
+  font-weight: 700;
+  line-height: 1.15;
+  margin: 0.5rem 0 2rem;
+}
+
+.dashboard__quests {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  max-width: 24rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  text-align: left;
+}
+
+.dashboard__quest {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.dashboard__quest--selected {
+  background: var(--surface-hover);
+  outline: 2px solid var(--selection);
+  outline-offset: 2px;
+}
+
+/* The title is the click target for "done": a button that looks like text. */
+.dashboard__quest-toggle {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dashboard__quest-toggle:focus-visible {
+  outline: 2px solid var(--selection);
+  outline-offset: 2px;
+}
+
+.dashboard__quest-dot {
+  flex: none;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 999px;
+  background: var(--accent-main);
+}
+
+.dashboard__quest-dot--side {
+  background: var(--accent-side);
+}
+
+.dashboard__quest-title {
+  flex: 1;
+  font-size: 0.95rem;
+}
+
+.dashboard__quest-status {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.05em;
+  color: var(--ink-muted);
+  text-transform: uppercase;
+}
+
+.dashboard__quest--done .dashboard__quest-title,
+.dashboard__quest--skipped .dashboard__quest-title {
+  color: var(--ink-muted);
+  text-decoration: line-through;
+}
+
+.dashboard__quest--done .dashboard__quest-dot,
+.dashboard__quest--skipped .dashboard__quest-dot {
+  background: var(--ink-muted);
+}
+
+.dashboard__quest--waiting .dashboard__quest-dot {
+  background: transparent;
+  border: 1px solid var(--ink-muted);
+}
+
+.dashboard__quest-action {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 0.3rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid var(--ink-muted);
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.dashboard__quest-action:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+.dashboard__quest-action:focus-visible {
+  outline: 2px solid var(--accent-main);
+  outline-offset: 2px;
+}
+
+.dashboard__actions {
+  margin-top: auto;
+  padding-top: 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+  max-width: 22rem;
+}
+
+.dashboard__button {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 500;
+  padding: 0.9rem 1.5rem;
+  border-radius: 0.75rem;
+  border: 1px solid transparent;
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+.dashboard__button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.dashboard__button:focus-visible {
+  outline: 2px solid var(--accent-main);
+  outline-offset: 2px;
+}
+
+.dashboard__button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.dashboard__button--primary {
+  background: var(--accent-main);
+  color: var(--bg);
+  font-weight: 700;
+}
+
+.dashboard__button--primary:hover:not(:disabled) {
+  background: var(--accent-main-strong);
+}
+
+.dashboard__button--ghost {
+  background: transparent;
+  border: 1px solid var(--ink-muted);
+  color: var(--ink-muted);
+}
+
+.dashboard__button--ghost:hover {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+/* --- Strip: the block as one line above the new tab's columns. */
+
+.dashboard--strip {
+  height: auto;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem 1.5rem;
+  padding: 1.5rem 0 0;
+  text-align: left;
+}
+
+.dashboard__strip-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.dashboard__strip-variant {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.dashboard__chips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.dashboard__chip {
+  gap: 0.5rem;
+  padding: 0.4rem 0.8rem;
+  border-radius: 999px;
+}
+
+.dashboard__chip .dashboard__quest-title {
+  flex: none;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.dashboard__strip-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.dashboard__small {
+  font-family: var(--font-display);
+  font-size: 0.8rem;
+  font-weight: 500;
+  padding: 0.4rem 0.8rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--ink-muted);
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+
+.dashboard__small:hover:not(:disabled) {
+  color: var(--ink);
+}
+
+.dashboard__small--primary {
+  border-color: var(--accent-main);
+  background: var(--accent-main);
+  color: var(--bg);
+}
+
+.dashboard__small--primary:hover:not(:disabled) {
+  background: var(--accent-main-strong);
+  color: var(--bg);
+}
+
+.dashboard__small:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
