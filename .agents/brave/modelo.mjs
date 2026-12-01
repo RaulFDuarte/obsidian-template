@@ -133,7 +133,10 @@ function passo({ snap, loja, notas, soltas, estado, statusTarefa, novoId, podeAb
   const pendencias = []; // grupos abertos, para resolver movimentações depois da fusão
   const fechamentosConcluidos = [];
 
-  const tratar = (nota, base) => {
+  const tratar = (nota, baseAntes) => {
+    // Nota de grupo excluído que deixou de estar "apagado" (reabrir pela nova aba): o grupo nasce de novo da
+    // união do navegador com a nota. A base antiga diria que as abas da nota foram fechadas.
+    const base = baseAntes?.estado === "apagado" && nota.estado !== "apagado" ? { ...baseAntes, itens: [], groupId: null } : baseAntes;
     const notaRenomeada = !!base && base.arquivo !== nota.arquivo;
     const tituloNota = notaRenomeada ? nota.arquivo : base?.titulo ?? nota.arquivo;
     const g = tomarG(base, tituloNota);

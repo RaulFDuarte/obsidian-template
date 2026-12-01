@@ -10,15 +10,20 @@ import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { lerLoja, pastaPerfil } from "./loja.mjs";
 import { SOLTAS, gerenciada, nomeArquivo, planejar } from "./modelo.mjs";
-import { acrescentarCaixa, adicionarTarefas, campo, comCampos, comNotaDoGrupo, escreverNota, gravar, lerNota, concluirTarefa, marcarEstados, moverNaTarefa, renomearNaTarefa, statusTarefa } from "./notas.mjs";
-import { ativa, gravarConfig, lerConfig, lerConfigEnviada } from "./config.mjs";
+import { acrescentarCaixa, adicionarTarefas, campo, comCampos, comNotaDoGrupo, escreverNota, gravar, lerNota, marcarEstados, moverNaTarefa, mudarStatus, renomearNaTarefa, statusTarefa } from "./notas.mjs";
+import { ativa, gravarConfig, inicioDaSemana, lerConfig, lerConfigEnviada } from "./config.mjs";
 import { lerAcao } from "./fontes/base.mjs";
 import { criarFoco, rankings } from "./fontes/backlog.mjs";
 import { criarAgenda } from "./fontes/agenda.mjs";
-import { criarDodia } from "./fontes/dodia.mjs";
+import { criarDodia, URLS_PADRAO as URLS_DODIA_PADRAO } from "./fontes/dodia.mjs";
 import { criarMissoes, projetosJs } from "./fontes/missoes.mjs";
 import { criarRotina } from "./fontes/rotina.mjs";
+import { criarTempo } from "./fontes/tempo.mjs";
 import { criarYoutube } from "./fontes/youtube.mjs";
+import { criarProjetos } from "./fontes/projetos.mjs";
+import { criarArmazemProjetosMd } from "./armazem/projetos-md.mjs";
+import { criarNotas } from "./fontes/notas.mjs";
+import { criarVault, mudarArquivo } from "./vault.mjs";
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const VAULT = process.env.FLOW_BRAVE_VAULT ?? path.resolve(AQUI, "../..");
@@ -44,22 +49,27 @@ const YOUTUBE = path.join(BASE_ESTADO, "flow-brave", `${hashVault}-youtube.json`
 const ROTINA = path.join(BASE_ESTADO, "flow-brave", `${hashVault}-rotina.json`);
 const MISSOES = path.join(BASE_ESTADO, "flow-brave", `${hashVault}-missoes.json`);
 const SEGUIDOS = path.join(BASE_ESTADO, "flow-brave", `${hashVault}-seguidos.json`);
-// Endereços das leituras do dia; os testes apontam para um servidor local.
-const URLS_DODIA = {
-  wikipedia: process.env.FLOW_BRAVE_WIKIPEDIA ?? "https://{idioma}.wikipedia.org/api/rest_v1/feed/featured/{data}",
-  leetcode: process.env.FLOW_BRAVE_LEETCODE ?? "https://leetcode.com/graphql",
+// Endereços das leituras do dia (`FLOW_BRAVE_WIKIPEDIA`, `FLOW_BRAVE_HN`...); os testes apontam para um servidor local.
+const URLS_DODIA = Object.fromEntries(Object.entries(URLS_DODIA_PADRAO).map(([id, url]) => [id, process.env[`FLOW_BRAVE_${id.toUpperCase()}`] ?? url]));
+const URLS_TEMPO = {
+  previsao: process.env.FLOW_BRAVE_OPENMETEO ?? "https://api.open-meteo.com/v1/forecast",
+  geocoding: process.env.FLOW_BRAVE_GEOCODING ?? "https://geocoding-api.open-meteo.com/v1/search",
 };
 // Removidos do "Assistir mais tarde" pelo Quests: registro só de leitura, fora da pasta sincronizada.
 const NOTA_YOUTUBE = path.join(PRATICA, "Tarefas", "YouTube WL.md");
 const NOTA_ROTINAS = path.join(PRATICA, "Rotinas.md");
 const HISTORICO_ROTINAS = path.join(VAULT, "Recursos", "Rotinas", "historico.csv");
 const CONFIG = path.join(VAULT, ".agents", "flow.config.json");
+// Ordem manual das tarefas em cada dia, por 🆔: a mesma do calendário do Painel no Obsidian.
+const ORDEM_DO_DIA = path.join(PRATICA, ".ordem-do-dia.json");
 const PERFIL = pastaPerfil();
 
 const manifesto = JSON.parse(fs.readFileSync(path.join(AQUI, "extension/manifest.json"), "utf8"));
 const idExtensao = [...crypto.createHash("sha256").update(Buffer.from(manifesto.key, "base64")).digest().subarray(0, 16)]
   .map((b) => String.fromCharCode(97 + (b >> 4)) + String.fromCharCode(97 + (b & 15))).join("");
 const ORIGEM = `chrome-extension://${idExtensao}`;
+// A página de uma missão: a própria nova aba, que entra no grupo como a primeira aba dele (modelo.mjs).
+const paginaMissao = (id) => `${ORIGEM}/quests/index.html?missao=${id}`;
 
 fs.mkdirSync(PASTA, { recursive: true });
 fs.mkdirSync(path.dirname(ESTADO), { recursive: true });
@@ -67,6 +77,7 @@ fs.mkdirSync(path.dirname(ESTADO), { recursive: true });
 const ler = (f, d = "") => { try { return fs.readFileSync(f, "utf8"); } catch { return d; } };
 const lerEstado = () => { try { return JSON.parse(fs.readFileSync(ESTADO, "utf8")); } catch { return { grupos: {}, soltas: { itens: [] }, avisos: [] }; } };
 const novoId = () => crypto.randomUUID().slice(0, 8);
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
 
 const esperaAbrir = new Map(); // título > quando pode tentar de novo
@@ -136,19 +147,101 @@ function pedirExtensao(m, ms = 30000) {
   });
 }
 
-/** Leva até o grupo: foca se aberto; se fechado, abre pelo botão do Brave (como o clique em link) e foca. */
-async function irAoGrupo(id) {
-  const base = lerEstado().grupos?.[id];
-  if (!base) return { ok: false, motivo: "grupo ainda não sincronizado" };
-  if (base.estado === "aberto" && base.groupId != null) return pedirExtensao({ tipo: "focarGrupo", groupId: base.groupId });
-  if (base.estado !== "fechado") return { ok: false, motivo: `grupo ${base.estado}` };
+/** Abre um grupo fechado pelo botão do Brave (como o clique em link). */
+async function abrirFechado(base) {
   const repetidos = Object.values(lerEstado().grupos ?? {}).filter((b) => b.estado === "fechado" && b.titulo === base.titulo);
   if (repetidos.length > 1) return { ok: false, motivo: `há mais de um grupo "${base.titulo}"` };
   const r = await interface_("abrir", base.titulo);
   if (!r.ok) return { ok: false, motivo: r.motivo };
   esperaAbrir.set(base.titulo, Date.now() + 15000);
+  return { ok: true };
+}
+
+/** Leva até o grupo: foca se aberto; se fechado, abre pelo botão do Brave e foca. */
+async function irAoGrupo(id) {
+  const base = lerEstado().grupos?.[id];
+  if (!base) return { ok: false, motivo: "grupo ainda não sincronizado" };
+  if (base.estado === "aberto" && base.groupId != null) return pedirExtensao({ tipo: "focarGrupo", groupId: base.groupId });
+  if (base.estado !== "fechado") return { ok: false, motivo: `grupo ${base.estado}` };
+  const r = await abrirFechado(base);
+  if (!r.ok) return r;
   const url = base.itens[0]?.url;
   return url ? pedirExtensao({ tipo: "focar", url }) : { ok: true };
+}
+
+/**
+ * Segura o ciclo enquanto `fn` muda o navegador e o vault juntos: um ciclo no meio veria só metade (um grupo
+ * sem nota viraria nota nova; uma nota sem grupo, um grupo com aba extra). Ao soltar, o ciclo roda.
+ */
+let segurando = 0;
+async function segurar(fn) {
+  while (rodando) await esperar(100);
+  segurando++;
+  try { return await fn(); } finally { if (--segurando === 0) agendar(0); }
+}
+
+/** Espera o estado do navegador (o snap que o ciclo usa) cumprir `cond`, pedindo um novo a cada segundo. */
+async function esperarSnap(cond, ms = 8000) {
+  for (let fim = Date.now() + ms, i = 0; Date.now() < fim; i++) {
+    if (snap && cond(snap)) return true;
+    if (i % 10 === 0) conexao?.send(JSON.stringify({ tipo: "pedirEstado" }));
+    await esperar(100);
+  }
+  return false;
+}
+
+/**
+ * A aba que pede para abrir a missão `id`, se ela pode virar a página dela. Se já é a página de outra missão,
+ * dentro do grupo daquela, tirá-la de lá desmancharia o outro grupo: a missão abre sem ela (null).
+ */
+function abaLivre(aba, id) {
+  const t = aba == null ? null : snap?.tabs.find((x) => x.id === aba);
+  return t && t.grupo !== -1 && /[?&]missao=/.test(t.url) && t.url !== paginaMissao(id) ? null : aba;
+}
+
+/** A aba `aba` já está no grupo `groupId` como a página da missão `id`, no estado que o ciclo vai ler. */
+const adotadaNoSnap = (aba, groupId, id) => (s) => s.tabs.some((t) => t.id === aba && t.grupo === groupId && t.url === paginaMissao(id));
+
+/**
+ * A aba em que se está (a nova aba, já em modo D) vira a primeira do grupo, como a página da missão: nenhuma
+ * aba extra é criada. Aberto, ela entra nele; fechado, o botão do Brave o abre e ela entra; excluído no Brave,
+ * o grupo nasce dela de novo. Sem a aba (pedido de fora de uma aba), só leva até o grupo.
+ */
+async function levarAoGrupo(nota, aba) {
+  if (nota.estado === "apagado") return recriarGrupo(nota, aba);
+  if (aba == null) return irAoGrupo(nota.id);
+  const base = lerEstado().grupos?.[nota.id];
+  const url = paginaMissao(nota.id);
+  if (base?.estado === "aberto" && base.groupId != null) return pedirExtensao({ tipo: "adotar", tabId: aba, url, grupo: { id: base.groupId } });
+  if (base?.estado !== "fechado") return irAoGrupo(nota.id);
+  const r = await abrirFechado(base);
+  return r.ok ? pedirExtensao({ tipo: "adotar", tabId: aba, url, grupo: { titulo: base.titulo, esperar: true } }) : r;
+}
+
+/**
+ * Grupo excluído no Brave (nota `apagado`): a nota deixa de estar apagada e a tarefa volta a `[ ]`; o ciclo
+ * recria o grupo com as abas da nota, depois da aba da missão.
+ */
+async function recriarGrupo(nota, aba) {
+  const titulo = lerEstado().grupos?.[nota.id]?.titulo ?? nota.arquivo;
+  const reabrir = async () => {
+    const atual = lerNotas().notas.find((n) => n.id === nota.id) ?? nota;
+    gravar(path.join(PASTA, `${atual.arquivo}.md`), escreverNota({ ...comCampos(atual, { excluido: null }), estado: "" }));
+    await mudarProjetos((p) => { const novo = mudarStatus(p, `${REL}/${atual.arquivo}`, "/", " "); return novo === p ? null : novo; });
+    console.log(`missão: grupo excluído "${atual.arquivo}" reaberto`);
+  };
+  if (aba == null) {
+    await segurar(reabrir);
+    for (let i = 0; i < 60 && lerEstado().grupos?.[nota.id]?.groupId == null; i++) await esperar(500);
+    return irAoGrupo(nota.id);
+  }
+  return segurar(async () => {
+    const r = await pedirExtensao({ tipo: "adotar", tabId: aba, url: paginaMissao(nota.id), grupo: { titulo, cor: nota.cor || null } });
+    if (!r.ok) return r;
+    await reabrir();
+    await esperarSnap(adotadaNoSnap(aba, r.groupId, nota.id));
+    return r;
+  });
 }
 
 /**
@@ -172,7 +265,7 @@ const mudarNota = async (id, campos) => (await mudarNotas({ [id]: (n) => comCamp
 // --- Foco: um grupo por vez, com timer. Fica aqui (e não na página) porque o badge, o popup e todas as
 // novas abas precisam concordar, e só o ciclo vê o grupo ser fechado à mão.
 let foco = (() => { try { return JSON.parse(fs.readFileSync(FOCO, "utf8")); } catch { return null; } })();
-const focoPublico = () => foco && { id: foco.id, titulo: foco.titulo, desde: foco.desde };
+const focoPublico = () => foco && { id: foco.id, titulo: foco.titulo, desde: foco.desde, avisos: foco.avisos ?? [] };
 function mudarFoco(novo) {
   foco = novo;
   try { novo ? gravar(FOCO, JSON.stringify(novo)) : fs.rmSync(FOCO, { force: true }); } catch (e) { console.error("foco:", e.message); }
@@ -189,11 +282,45 @@ async function encerrarFoco(fechar) {
   const base = lerEstado().grupos?.[atual.id];
   const [som, grupo] = await Promise.all([
     pedirExtensao({ tipo: "brainfmPausar" }),
-    fechar && base?.estado === "aberto" ? fecharGrupo(base.titulo) : { ok: true },
+    fechar && base?.estado === "aberto" ? encerrarGrupo(atual.id, base) : { ok: true },
   ]);
   if (!som.ok) avisos.push(`brain.fm: ${som.motivo}.`);
   if (!grupo.ok) avisos.push(`Não consegui fechar o grupo (${grupo.motivo}).`);
   return { ok: true, avisos };
+}
+
+/**
+ * Encerrar: a página da missão sai do grupo (volta a ser uma nova aba comum) e o grupo fecha salvo. Se ela era
+ * a única aba e a nota não guarda mais nada, desfaz tudo: o grupo some, a nota é apagada (não tem conteúdo) e
+ * a linha do Projetos volta a ser a tarefa de antes.
+ */
+async function encerrarGrupo(id, base) {
+  if (base.groupId == null) return fecharGrupo(base.titulo);
+  const nota = lerNotas().notas.find((n) => n.id === id);
+  const url = paginaMissao(id);
+  const desfazer = !!nota && !nota.conflito && !nota.resto.trim() && nota.itens.every((i) => i.url === url);
+  const soltar = () => pedirExtensao({ tipo: "soltarMissao", groupId: base.groupId, url, desfazer });
+  const r = !desfazer ? await soltar() : await segurar(async () => {
+    const s = await soltar();
+    if (s.ok && s.resultado === "desfeito") {
+      desfazerGrupo(nota);
+      // O ciclo não pode ver a nota sumida com o grupo ainda no snap: fecharia as abas dele.
+      await esperarSnap((x) => !x.groups.some((g) => g.id === base.groupId));
+    }
+    return s;
+  });
+  if (!r.ok) return r;
+  return r.resultado === "desfeito" ? { ok: true } : fecharGrupo(base.titulo);
+}
+
+/** A nota sai da pasta (apagada) e a linha do grupo no Projetos volta a ser a tarefa guardada em `tarefa:`. */
+function desfazerGrupo(nota) {
+  let texto = null;
+  try { texto = JSON.parse(campo(nota, "tarefa") || "null"); } catch {}
+  const p = projetosJs.grupoParaTarefa(ler(PROJETOS), nota.arquivo, typeof texto === "string" ? texto : null);
+  if (p !== null) gravar(PROJETOS, p);
+  fs.rmSync(path.join(PASTA, `${nota.arquivo}.md`), { force: true });
+  console.log(`missão: "${nota.arquivo}" encerrada só com a própria aba; grupo e nota desfeitos`);
 }
 
 async function fecharGrupo(titulo) {
@@ -223,16 +350,23 @@ const agoraLocal = () => { const d = new Date(); return `${hoje()} ${d.toTimeStr
 // --- Fontes da nova aba (Quests): uma por seção, mais o foco. O que mexe no Brave fica aqui e chega a elas
 // como funções; os dados e a validação das ações ficam em fontes/.
 
-/** Abrir é o contrário de fugir da tarefa: zera a escada de adiamentos, inicia o foco e o brain.fm. */
-async function abrirItem(id) {
-  tocar(id, true);
-  await mudarNota(id, { revisar: null, adiamentos: null });
+/**
+ * Abrir é o contrário de fugir da tarefa: zera a escada de adiamentos, inicia o foco (antes de tudo: toda
+ * nova aba que perguntar já o vê) e o brain.fm, e a aba `aba` vira a página da missão no grupo. `noGrupo`:
+ * a aba já entrou (a tarefa acabou de virar grupo).
+ */
+async function abrirItem(id, aba = null, { noGrupo = false } = {}) {
   const nota = lerNotas().notas.find((n) => n.id === id);
-  mudarFoco({ id, titulo: nota?.arquivo ?? id, desde: new Date().toISOString(), visto: false });
-  const [grupo, som] = await Promise.all([irAoGrupo(id), pedirExtensao({ tipo: "brainfm" }, 40000)]);
+  if (!nota) return { ok: false, motivo: "nota não encontrada" };
+  tocar(id, true);
+  if (!noGrupo) mudarFoco({ id, titulo: nota.arquivo, desde: new Date().toISOString(), visto: false });
+  await mudarNota(id, { revisar: null, adiamentos: null });
+  const [grupo, som] = await Promise.all([noGrupo ? { ok: true } : levarAoGrupo(nota, abaLivre(aba, id)), pedirExtensao({ tipo: "brainfm" }, 40000)]);
   const avisos = [];
   if (!grupo.ok) avisos.push(`Não consegui abrir o grupo (${grupo.motivo}).`);
   if (!som.ok) avisos.push(`brain.fm: ${som.motivo}.`);
+  // A aba que pediu já recarregou como página da missão e não recebe esta resposta: os avisos vão no foco.
+  if (avisos.length && foco?.id === id) mudarFoco({ ...foco, avisos });
   return { ok: true, avisos };
 }
 
@@ -242,38 +376,57 @@ async function abrirItem(id) {
  */
 async function mudarProjetos(mudar) {
   while (rodando) await new Promise((r) => setTimeout(r, 100));
-  const novo = mudar(ler(PROJETOS));
-  if (novo === null) return false;
-  gravar(PROJETOS, novo);
+  // Atômica e sem perder escrita do Obsidian: se o arquivo mudou no meio, refaz a mudança no texto novo.
+  if (!mudarArquivo(PROJETOS, mudar)) return false;
   agendar(1000);
   return true;
 }
 
 /**
- * Tarefa sem data que vira grupo: a linha do Projetos passa a ser a do grupo (o texto vai para a nota), a
- * nota nasce com uma aba só, a página da missão (a nova aba em foco nela), e o grupo entra em foco quando o
- * ciclo terminar de criá-lo.
+ * Tarefa que vira grupo: a linha do Projetos passa a ser a do grupo (o texto de antes fica na nota, em
+ * `tarefa:`, para o encerrar desfazer), e o grupo nasce da aba `aba` (a nova aba, já em foco), que vira a
+ * página da missão. Tudo com o ciclo segurado: ele só vê nota e grupo juntos. Sem `aba`, o ciclo cria o grupo
+ * com uma aba nova da página da missão.
  */
-async function criarGrupoDaTarefa(tarefa) {
+async function criarGrupoDaTarefa(tarefa, aba = null) {
   const usados = new Set(lerNotas().notas.map((n) => n.arquivo.toLowerCase()));
   const nome = nomeArquivo(tarefa.titulo.length > 60 ? `${tarefa.titulo.slice(0, 60).replace(/\s+\S*$/, "")}…` : tarefa.titulo, usados);
   const id = novoId();
-  const mudou = await mudarProjetos((p) => projetosJs.tarefaParaGrupo(p, tarefa.id, REL, nome));
-  if (!mudou) return { ok: false, motivo: "tarefa não encontrada no Projetos" };
-  const extras = tarefa.categoria ? [`categoria: ${tarefa.categoria}`] : [];
-  gravar(path.join(PASTA, `${nome}.md`), escreverNota({
-    id, cor: "", estado: "", extras,
-    itens: [{ titulo: "Missão", url: `${ORIGEM}/quests/index.html?missao=${id}` }],
-    resto: tarefa.titulo === nome ? "" : tarefa.titulo,
-  }));
-  console.log(`missão: tarefa "${tarefa.titulo}" virou o grupo "${nome}"`);
-  agendar(0);
-  // Pronto quando o Brave já o tem: fechado, ou aberto com o groupId conhecido (antes disso, focar falha).
-  const pronto = () => { const g = lerEstado().grupos?.[id]; return g && (g.estado === "fechado" || g.groupId != null); };
-  for (let i = 0; i < 60 && !pronto(); i++) await new Promise((r) => setTimeout(r, 500));
-  if (!pronto()) return { ok: false, motivo: "o grupo novo não apareceu no Brave" };
-  return abrirItem(id);
+  const url = paginaMissao(id);
+  aba = abaLivre(aba, id);
+  const antes = foco;
+  mudarFoco({ id, titulo: nome, desde: new Date().toISOString(), visto: false });
+  const r = await segurar(async () => {
+    let texto = null;
+    const mudou = await mudarProjetos((p) => {
+      texto = projetosJs.textoTarefa(p, tarefa.id);
+      return projetosJs.tarefaParaGrupo(p, tarefa.id, REL, nome);
+    });
+    if (!mudou) return { ok: false, motivo: "tarefa não encontrada no Projetos" };
+    const extras = [...(tarefa.categoria ? [`categoria: ${tarefa.categoria}`] : []), ...(texto ? [`tarefa: ${JSON.stringify(texto)}`] : [])];
+    gravar(path.join(PASTA, `${nome}.md`), escreverNota({ id, cor: "", estado: "", extras, itens: [{ titulo: "Missão", url }], resto: "" }));
+    console.log(`missão: tarefa "${tarefa.titulo}" virou o grupo "${nome}"`);
+    if (aba == null) return { ok: true, noGrupo: false };
+    const a = await pedirExtensao({ tipo: "adotar", tabId: aba, url, grupo: { titulo: nome } });
+    if (!a.ok) { console.warn(`missão: a aba não entrou no grupo (${a.motivo}); o ciclo cria uma`); return { ok: true, noGrupo: false }; }
+    await esperarSnap(adotadaNoSnap(aba, a.groupId, id));
+    return { ok: true, noGrupo: true };
+  });
+  if (!r.ok) {
+    if (foco?.id === id) mudarFoco(antes);
+    return r;
+  }
+  if (!r.noGrupo) {
+    // Pronto quando o Brave já o tem: fechado, ou aberto com o groupId conhecido (antes disso, focar falha).
+    const pronto = () => { const g = lerEstado().grupos?.[id]; return g && (g.estado === "fechado" || g.groupId != null); };
+    for (let i = 0; i < 60 && !pronto(); i++) await esperar(500);
+    if (!pronto()) return { ok: false, motivo: "o grupo novo não apareceu no Brave" };
+  }
+  return abrirItem(id, null, { noGrupo: r.noGrupo });
 }
+
+const vault = criarVault(VAULT);
+const notasVault = criarNotas({ vault });
 
 const FONTES = Object.fromEntries([
   criarFoco({
@@ -290,6 +443,7 @@ const FONTES = Object.fromEntries([
     mtime: (n) => { try { return fs.statSync(path.join(PASTA, `${n.arquivo}.md`)).mtimeMs; } catch { return Date.now(); } },
     projetos: () => ler(PROJETOS),
     mudarProjetos,
+    statusTarefa: (arquivo) => statusTarefa(linhasArquivo(ler(PROJETOS), false), arquivo),
     estado: MISSOES,
     hoje: () => hoje(),
     abrirGrupo: abrirItem,
@@ -329,16 +483,28 @@ const FONTES = Object.fromEntries([
     hoje: () => hoje(),
     hora: () => new Date().toTimeString().slice(0, 5),
   }),
-  criarDodia({ hoje: () => hoje(), feeds: () => lerConfig(CONFIG).feeds, urls: URLS_DODIA }),
+  criarDodia({ hoje: () => hoje(), config: () => lerConfig(CONFIG), urls: URLS_DODIA }),
+  criarTempo({ cidade: () => lerConfig(CONFIG).cidade, hoje: () => hoje(), urls: URLS_TEMPO }),
+  criarProjetos({
+    armazem: criarArmazemProjetosMd({
+      projetos: () => ler(PROJETOS),
+      mudarProjetos,
+      resolver: (link) => notasVault.resolver(link, "Prática/Projetos.md").caminho,
+    }),
+    hoje: () => hoje(),
+    ordem: ORDEM_DO_DIA,
+  }),
 ].map((f) => [f.id, f]));
 
-// Seção da nova aba (a que se liga e desliga na config) de cada fonte. O foco não se desliga.
+// Seção da nova aba (a que se liga e desliga na config) de cada fonte. As de SEMPRE não se desligam: o
+// foco, o tempo (topo) e o Projetos, que é o banco das telas de projetos, do criador e do calendário.
 const SECAO_DA_FONTE = { rotina: "hoje", agenda: "hoje", missoes: "missoes", youtube: "youtube", dodia: "dodia" };
+const SEMPRE = new Set(["foco", "tempo", "projetos"]);
 
-/** Fonte de uma rota, se existe e não foi desligada na config. O foco não se desliga. */
+/** Fonte de uma rota, se existe e não foi desligada na config. */
 function fonteAtiva(id) {
   const f = Object.hasOwn(FONTES, id) ? FONTES[id] : null;
-  return f && (id === "foco" || ativa(lerConfig(CONFIG), SECAO_DA_FONTE[id])) ? f : null;
+  return f && (SEMPRE.has(id) || ativa(lerConfig(CONFIG), SECAO_DA_FONTE[id])) ? f : null;
 }
 
 /** Nome livre em `pasta`: o próprio, ou com sufixo " (2)", " (3)"... */
@@ -351,13 +517,13 @@ function nomeLivre(pasta, nome) {
 const hoje = () => new Date().toLocaleDateString("sv-SE"); // YYYY-MM-DD local
 
 /**
- * A nota acompanha o status da tarefa. Vai para Arquivo/Brave quando o grupo foi apagado no navegador
- * (a tarefa é concluída) ou quando a tarefa foi concluída e o grupo já não existe. O grupo é esquecido
+ * A nota acompanha o status da tarefa. Vai para Arquivo/Brave quando a tarefa foi concluída e o grupo já
+ * não existe (grupo excluído no navegador só vai depois que a nova aba confirma, com C). O grupo é esquecido
  * no estado: fora da pasta, o próximo ciclo não vê nada a fazer. Devolve Projetos com os links no novo lugar.
  */
 function arquivar(plano, projetos) {
   let p = projetos;
-  for (const n of plano.grava.filter((x) => x.estado === "apagado" || (x.estado === "concluido" && x.semGrupo))) {
+  for (const n of plano.grava.filter((x) => x.estado === "concluido" && x.semGrupo)) {
     const origem = path.join(PASTA, `${n.arquivo}.md`);
     if (!fs.existsSync(origem)) continue;
     fs.mkdirSync(PASTA_ARQUIVO, { recursive: true });
@@ -368,7 +534,6 @@ function arquivar(plano, projetos) {
     }
     delete plano.novoEstado.grupos[n.id];
     p = moverNaTarefa(p, `${REL}/${n.arquivo}`, `${REL_ARQUIVO}/${nome}`);
-    if (n.estado === "apagado") p = concluirTarefa(p, `${REL_ARQUIVO}/${nome}`, hoje());
     console.log(`arquivada: "${n.arquivo}" -> ${REL_ARQUIVO}/${nome}`);
   }
   return p;
@@ -457,7 +622,7 @@ function enviarComando(comando) {
 }
 
 async function ciclo() {
-  if (rodando) { pendente = true; return; }
+  if (rodando || segurando) { pendente = true; return; }
   if (!snap || !conexao) return;
   rodando = true;
   try {
@@ -488,6 +653,10 @@ async function ciclo() {
     for (const { de, para } of plano.renomeios) {
       try { fs.renameSync(path.join(PASTA, `${de}.md`), path.join(PASTA, `${para}.md`)); } catch {}
     }
+    // Grupo excluído no navegador: a nota fica (com a hora da exclusão) e a tarefa vira [/], à espera da
+    // confirmação na nova aba (concluir, reabrir ou manter como missão).
+    const excluidos = plano.grava.filter((n) => n.estado === "apagado" && !campo(n, "excluido"));
+    for (const n of excluidos) n.extras = comCampos(n, { excluido: agoraLocal() }).extras;
     for (const n of plano.grava) gravar(path.join(PASTA, `${n.arquivo}.md`), escreverNota(n));
     const urlsLoja = new Set((loja ?? []).flatMap((g) => g.itens.map((i) => i.url)));
     const celular = (snap.dispositivos ?? []).map((d) => ({ nome: d.nome, tabs: d.tabs.filter((t) => gerenciada(t.url) && !urlsLoja.has(t.url)) })).filter((d) => d.tabs.length);
@@ -497,6 +666,7 @@ async function ciclo() {
     for (const { de, para } of plano.renomeios) p = renomearNaTarefa(p, de, para);
     p = adicionarTarefas(p, REL, plano.novasTarefas);
     p = arquivar(plano, p);
+    for (const n of excluidos) p = mudarStatus(p, `${REL}/${n.arquivo}`, " ", "/");
     const estados = Object.fromEntries(Object.values(plano.novoEstado.grupos ?? {}).map((g) => [g.arquivo, g.estado]));
     p = marcarEstados(p, REL, estados, sincronizarRankings());
     p = marcarEstados(p, REL_ARQUIVO, {}); // nota arquivada não tem grupo: 🟢/⚪ de antes ficaria mentindo
@@ -526,24 +696,27 @@ function agendar(ms) { clearTimeout(timer); timer = setTimeout(ciclo, ms); }
 
 // HTTP para a página da nova aba (Quests), WebSocket para o service worker, na mesma porta e com a mesma
 // regra de origem. O navegador manda Origin em fetch entre origens; sem ela (curl, outro programa), recusa.
-function responder(res, status, corpo) {
+function responder(res, status, corpo, tipo = "application/json; charset=utf-8") {
+  const arquivo = Buffer.isBuffer(corpo);
   res.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
+    "content-type": tipo,
+    // Anexo do vault (um SVG, por exemplo) nunca roda como página.
+    ...(arquivo ? { "content-security-policy": "sandbox", "x-content-type-options": "nosniff" } : {}),
     "access-control-allow-origin": ORIGEM,
     "access-control-allow-methods": "GET, POST",
     "access-control-allow-headers": "content-type",
     "access-control-allow-private-network": "true",
     vary: "origin",
   });
-  res.end(corpo === undefined ? "" : JSON.stringify(corpo));
+  res.end(arquivo ? corpo : corpo === undefined ? "" : JSON.stringify(corpo));
 }
 
 class CorpoGrande extends Error {}
 
-/** Corpo JSON do pedido, ou null se não for JSON. Acima de 20 KB, recusa (413). */
-async function lerCorpo(req) {
+/** Corpo JSON do pedido, ou null se não for JSON. Acima de `max` caracteres, recusa (413). */
+async function lerCorpo(req, max = 20000) {
   let texto = "";
-  for await (const parte of req) { texto += parte; if (texto.length > 20000) throw new CorpoGrande(); }
+  for await (const parte of req) { texto += parte; if (texto.length > max) throw new CorpoGrande(); }
   try { return JSON.parse(texto); } catch { return null; }
 }
 
@@ -551,9 +724,16 @@ const servidor = http.createServer(async (req, res) => {
   if (req.headers.origin !== ORIGEM) return responder(res, 403, { ok: false, motivo: "origem recusada" });
   if (req.method === "OPTIONS") return responder(res, 204);
   try {
-    const [, rota, id] = req.url.match(/^\/(secao|acao|config)(?:\/([\w-]+))?$/) ?? [];
+    if (req.url.startsWith("/vault/")) {
+      // Notas do vault: corpo maior (a nota inteira), resposta JSON ou o anexo.
+      const r = await notasVault.atender(req.method, req.url, () => lerCorpo(req, 6 * 1024 * 1024));
+      if (req.method === "POST" && r.status === 200) console.log(`nova aba: vault ${req.url.slice(7)} ${r.corpo.caminho}`);
+      return r.arquivo ? responder(res, r.status, r.arquivo, r.tipo) : responder(res, r.status, r.corpo);
+    }
+    const url = new URL(req.url, "http://localhost");
+    const [, rota, id] = url.pathname.match(/^\/(secao|acao|config)(?:\/([\w-]+))?$/) ?? [];
     if (rota === "config" && id === undefined) {
-      if (req.method === "GET") return responder(res, 200, lerConfig(CONFIG));
+      if (req.method === "GET") return responder(res, 200, { ...lerConfig(CONFIG), inicioSemana: inicioDaSemana(CONFIG) });
       if (req.method === "POST") {
         const config = lerConfigEnviada(await lerCorpo(req));
         if (!config) return responder(res, 400, { ok: false, motivo: "config inválida" });
@@ -564,12 +744,13 @@ const servidor = http.createServer(async (req, res) => {
     }
     const fonte = id && rota !== "config" ? fonteAtiva(id) : null;
     if (id && !fonte) return responder(res, 404, { ok: false, motivo: "seção inexistente ou desativada" });
-    if (rota === "secao" && req.method === "GET") return responder(res, 200, await fonte.dados());
+    if (rota === "secao" && req.method === "GET") return responder(res, 200, await fonte.dados(url.searchParams));
     if (rota === "acao" && req.method === "POST") {
       const a = lerAcao(fonte, await lerCorpo(req));
       if (!a) return responder(res, 400, { ok: false, motivo: "ação inválida" });
       console.log(`nova aba: ${fonte.id} ${a.nome}${a.parametros.id ? ` ${a.parametros.id}` : ""}`);
-      return responder(res, 200, await a.fazer(a.parametros));
+      const r = await a.fazer(a.parametros);
+      return responder(res, r?.conflito ? 409 : 200, r);
     }
     responder(res, 404, { ok: false });
   } catch (e) {

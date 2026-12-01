@@ -1,33 +1,51 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import type { SectionId } from '../flowBrave.ts';
-import { commandFor, GLOBAL_LEGEND, ownedByTarget, type CenterModel, type HomeCommand, type Legend, type SectionModel } from '../sections.ts';
+import type { CalendarView } from '../calendar.ts';
+import { minimalScroll } from '../calendar.ts';
+import { commandFor, globalFor, GLOBAL_LEGEND, ownedByTarget, type CenterModel, type GlobalAction, type HomeCommand, type Legend, type SectionModel, type TopModel } from '../sections.ts';
 import './Home.css';
 
-/** A section this narrow (of 12 columns) shows a summary of itself in the
+/** A section this narrow (in columns) shows a summary of itself in the
  * mosaic and expands over its neighbours when it gets the focus. */
 const NARROW = 2;
+/** Room left beside a section scrolled into view, in px: the mosaic's side padding (2.5rem), so the
+ * first and last sections land exactly where they sit when the row isn't scrolled. */
+const SCROLL_MARGIN = 40;
 
 interface HomeProps {
-  /** Active sections, in the config's order, with their width (of 12). */
+  /** Active sections, in the config's order, with their width in columns (a column is 1/12 of the page). */
   sections: { model: SectionModel; width: number }[];
   /** D mode ("one thing now"): the mission in focus or the routine block on now. */
   center?: CenterModel | undefined;
-  apps: { name: string; url: string }[];
+  /** The top bar (weather and favorites), above both modes. */
+  top: TopModel;
   /** The config overlay is open: it owns the keyboard. */
   paused: boolean;
   onOpenConfig: () => void;
   notice?: string | undefined;
+  /** Q (and Enter on the MISSÕES heading): the mission creator. */
+  onCreateMission: () => void;
+  /** P: Projetos. */
+  onOpenProjects: () => void;
+  /** O: Notas e recursos. */
+  onOpenNotes: () => void;
+  /** /: the palette. */
+  onOpenPalette: () => void;
+  /** D, W (or S), M: Hoje in that view. The layout moves the keyboard to Hoje. */
+  onCalendar: (view: CalendarView) => void;
 }
 
-type Area = SectionId | 'center';
+type Area = SectionId | 'center' | 'top';
 
 /**
- * The new tab's layout, in one of two modes.
+ * The new tab's layout, in one of two modes, and the map of the global keys.
  *
- * E (mosaic, the default): a 12-column grid, each section as wide as the
- * config says. ←/→ move between sections, ↑/↓ inside one. A narrow section
- * (Do dia) expands over its neighbours, with the rest blurred, while it has
- * the focus (keyboard or mouse).
+ * E (mosaic, the default): a row of sections, each as many columns wide as
+ * the config says (a column is 1/12 of the page). The widths may add up to
+ * more than 12: the row then scrolls sideways, and only as much as it takes
+ * for the active section to be wholly in view. ←/→ move between sections,
+ * ↑/↓ inside one. A narrow section (Do dia) expands over its neighbours, with
+ * the rest blurred, while it has the focus (keyboard or mouse).
  *
  * D (one thing now): when a mission is in focus or a routine block is on,
  * that goes in the center and each section shrinks to a summary below it.
@@ -35,14 +53,29 @@ type Area = SectionId | 'center';
  * whole column, the rest blurred; no Enter needed. Esc or ↑ at its top
  * collapses it back to the center.
  *
+ * Headings: a section with a `title` (HOJE, MISSÕES) has its heading as a
+ * stop of the keyboard: ↑ at its first item lands on it, ↓ goes back.
+ *
+ * The top bar is an area too: ↑ at the start of a section (or of the
+ * center) goes up to it, ↓ or Esc comes back to where it was.
+ *
+ * Global keys (outside fields, overlays and a section's modal sub-mode): Q
+ * creates a mission, D/W/S/M show Hoje's day, week or month, P opens
+ * Projetos, O Notas e recursos, / the palette.
+ *
  * Every key is in the legend at the bottom. What a key does inside a
  * section is the section's business (SectionModel.command).
  */
-export function Home({ sections, center, apps, paused, onOpenConfig, notice }: HomeProps) {
+export function Home(props: HomeProps) {
+  const { sections, center, top, paused, onOpenConfig, notice } = props;
   const ids = sections.map((section) => section.model.id);
   const [area, setArea] = useState<Area>(center ? 'center' : (ids[0] ?? 'center'));
+  /** Where ↓/Esc on the top bar go back to. */
+  const [belowTop, setBelowTop] = useState<Area>('center');
   /** E only: the narrow section with the focus was collapsed (Esc, mouse out). */
   const [collapsed, setCollapsed] = useState(false);
+  /** The keyboard is on the active section's heading. */
+  const [titled, setTitled] = useState(false);
   // The mouse counts only once it moves: a cursor resting where a section
   // appears must not grab the focus (and expand it) when the page opens.
   const [mouseMoved, setMouseMoved] = useState(false);
@@ -52,7 +85,7 @@ export function Home({ sections, center, apps, paused, onOpenConfig, notice }: H
     window.addEventListener('mousemove', onMove, { once: true });
     return () => window.removeEventListener('mousemove', onMove);
   }, [mouseMoved]);
-  const hover = (target: Area) => () => mouseMoved && goTo(target);
+  const hover = (target: Area) => () => mouseMoved && target !== current && goTo(target);
 
   // The mode can change under the page (a focus starts or ends, a block's window opens):
   // keep the area valid for the mode on screen.
@@ -63,22 +96,53 @@ export function Home({ sections, center, apps, paused, onOpenConfig, notice }: H
     setShownMode(mode);
     setArea(mode === 'D' ? 'center' : (ids[0] ?? 'center'));
     setCollapsed(false);
+    setTitled(false);
   }
-  const current: Area = area === 'center' ? (center ? 'center' : (ids[0] ?? 'center')) : ids.includes(area) ? area : center ? 'center' : (ids[0] ?? 'center');
+  const fallback: Area = center ? 'center' : (ids[0] ?? 'center');
+  // A section in a sub-mode that grabs the keyboard (the ghost in Hoje) has it, wherever the user was.
+  const grabbing = sections.find((candidate) => candidate.model.grab)?.model.id;
+  const current: Area =
+    grabbing ??
+    (area === 'top' ? (top.count > 0 ? 'top' : fallback) : area === 'center' ? fallback : ids.includes(area) ? area : fallback);
   const section = sections.find((candidate) => candidate.model.id === current);
+  const onTitle = titled && !grabbing && section?.model.title !== undefined;
   const expanded =
-    mode === 'D' ? (current === 'center' ? undefined : current) : section && section.width <= NARROW && !collapsed ? current : undefined;
+    mode === 'D' ? (current === 'center' || current === 'top' ? undefined : current) : section && section.width <= NARROW && !collapsed ? current : undefined;
+
+  /** Set by the keyboard: the next layout scrolls the active section into view. */
+  const scrollWanted = useRef(false);
 
   const goTo = (target: Area) => {
     setArea(target);
     setCollapsed(false);
+    setTitled(false);
+  };
+
+  const goUp = () => {
+    if (top.count === 0) return;
+    setBelowTop(current);
+    top.select(top.entry);
+    goTo('top');
+  };
+
+  /** ←/→ past a section's edge: the next one. */
+  const step = (cmd: HomeCommand) => {
+    const at = ids.indexOf(current as SectionId);
+    const next = ids[Math.min(ids.length - 1, Math.max(0, at + (cmd === 'left' || cmd === 'move-left' ? -1 : 1)))];
+    if (next) goTo(next);
   };
 
   const command = (cmd: HomeCommand) => {
+    scrollWanted.current = true;
+    if (current === 'top') {
+      if (top.command(cmd)) return;
+      if (cmd === 'down' || cmd === 'back') goTo(belowTop);
+      return;
+    }
     if (current === 'center') {
       if (!center) return;
       if (center.command(cmd)) return;
-      if (cmd === 'up' && center.selected > 0) return center.select(center.selected - 1);
+      if (cmd === 'up') return center.selected > 0 ? center.select(center.selected - 1) : goUp();
       if (cmd === 'down') {
         if (center.selected < center.count - 1) return center.select(center.selected + 1);
         if (ids[0]) goTo(ids[0]);
@@ -88,14 +152,25 @@ export function Home({ sections, center, apps, paused, onOpenConfig, notice }: H
     if (!section) return;
     const model = section.model;
     if (model.modal && model.command(cmd)) return;
-    if (cmd === 'left' || cmd === 'right') {
-      const at = ids.indexOf(current);
-      const next = ids[Math.min(ids.length - 1, Math.max(0, at + (cmd === 'left' ? -1 : 1)))];
-      if (next) goTo(next);
+    if (onTitle && model.title) {
+      if (model.title.command(cmd)) return;
+      if (cmd === 'down') {
+        setTitled(false);
+        return model.select(0);
+      }
+      if (cmd === 'up') return mode === 'D' ? goTo('center') : goUp();
+      if (cmd === 'left' || cmd === 'right' || cmd === 'move-left' || cmd === 'move-right') return step(cmd);
+      if (cmd === 'back') setTitled(false);
       return;
     }
+    if (cmd === 'left' || cmd === 'right' || cmd === 'move-left' || cmd === 'move-right') {
+      if (model.command(cmd)) return;
+      return step(cmd);
+    }
     if (cmd === 'up' && model.selected <= 0) {
-      if (mode === 'D') goTo('center');
+      if (model.title) setTitled(true);
+      else if (mode === 'D') goTo('center');
+      else goUp();
       return;
     }
     if (model.command(cmd)) return;
@@ -109,20 +184,31 @@ export function Home({ sections, center, apps, paused, onOpenConfig, notice }: H
     }
   };
 
+  const global = (action: GlobalAction) => {
+    if (action === 'create') return props.onCreateMission();
+    if (action === 'projects') return props.onOpenProjects();
+    if (action === 'notes') return props.onOpenNotes();
+    if (action === 'palette') return props.onOpenPalette();
+    props.onCalendar(action === 'day' ? 'dia' : action === 'week' ? 'semana' : 'mes');
+    if (ids.includes('hoje')) {
+      scrollWanted.current = true;
+      goTo('hoje');
+    }
+  };
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (paused || event.altKey || event.ctrlKey || event.metaKey || ownedByTarget(event)) return;
-      if (event.key === ',') {
+      const modal = current !== 'top' && current !== 'center' && section?.model.modal === true;
+      if (event.key === ',' && !modal) {
         event.preventDefault();
         return onOpenConfig();
       }
-      if (/^[1-9]$/.test(event.key)) {
-        const app = apps[Number(event.key) - 1];
-        if (app) {
-          event.preventDefault();
-          window.location.assign(app.url);
-        }
-        return;
+      if (!modal && top.shortcut(event)) return event.preventDefault();
+      const action = modal ? undefined : globalFor(event);
+      if (action) {
+        event.preventDefault();
+        return global(action);
       }
       const cmd = commandFor(event);
       if (cmd === undefined) return;
@@ -133,32 +219,86 @@ export function Home({ sections, center, apps, paused, onOpenConfig, notice }: H
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  // --- the mosaic's minimal sideways scroll ---------------------------------------------
+
+  const mosaicRef = useRef<HTMLElement>(null);
+  /** The expanded panel grows toward the side with more room in view. */
+  const [side, setSide] = useState<'left' | 'right'>('left');
+  const widths = sections.map((candidate) => candidate.width).join();
+  // A new view of Hoje (W, M) changes its width: bring the active section into view again.
+  const shownWidths = useRef(widths);
+  useLayoutEffect(() => {
+    if (shownWidths.current !== widths) {
+      shownWidths.current = widths;
+      scrollWanted.current = true;
+    }
+    const mosaic = mosaicRef.current;
+    if (!mosaic || mode !== 'E') return;
+    const view = mosaic.getBoundingClientRect();
+    const cell = mosaic.querySelector<HTMLElement>(`[data-section="${current}"]`);
+    if (!cell) return;
+    const box = cell.getBoundingClientRect();
+    if (expanded === current) {
+      const towards = box.left + box.width / 2 > view.left + view.width / 2 ? 'right' : 'left';
+      if (towards !== side) return setSide(towards); // measured again once the panel is on its side
+    }
+    if (!scrollWanted.current) return;
+    scrollWanted.current = false;
+    const panel = expanded === current ? cell.querySelector<HTMLElement>('.mosaic__expanded')?.getBoundingClientRect() : undefined;
+    const left = Math.min(box.left, panel?.left ?? box.left);
+    const right = Math.max(box.right, panel?.right ?? box.right);
+    const delta = minimalScroll(view.left, view.right, left, right, SCROLL_MARGIN);
+    // Instant: a smooth scroll is a compositor animation, and stalls where those stall (a tab
+    // that isn't painting), leaving the active section half out of view.
+    if (delta !== 0) mosaic.scrollLeft += delta;
+  });
+
   const legend: Legend =
-    current === 'center'
-      ? [...(center?.legend ?? []), ...(ids.length ? ([[['↓'], 'seções']] as Legend) : [])]
-      : section?.model.modal
-        ? section.model.legend
-        : [...([[['←', '→'], 'seção']] as Legend), ...(section?.model.legend ?? []), ...(mode === 'D' ? ([[['Esc'], 'voltar']] as Legend) : [])];
+    current === 'top'
+      ? top.legend
+      : current === 'center'
+        ? [...(center?.legend ?? []), ...(ids.length ? ([[['↓'], 'seções']] as Legend) : [])]
+        : section?.model.modal
+          ? section.model.legend
+          : onTitle
+            ? [...([[['←', '→'], 'seção']] as Legend), ...section!.model.title!.legend]
+            : [...([[['←', '→'], 'seção']] as Legend), ...(section?.model.legend ?? []), ...(mode === 'D' ? ([[['Esc'], 'voltar']] as Legend) : [])];
+  const modalNow = current !== 'top' && current !== 'center' && section?.model.modal === true;
+
+  /** A click on a heading: it gets the keyboard, and does its main thing. */
+  const clickTitle = (model: SectionModel) => (event: MouseEvent) => {
+    if (!model.title || !(event.target as HTMLElement).closest('.section-label, .calendar__header')) return;
+    if ((event.target as HTMLElement).closest('button')) return void goTo(model.id); // the view switch's own buttons
+    setArea(model.id);
+    setCollapsed(false);
+    setTitled(true);
+    model.title.click?.();
+  };
 
   return (
-    <div className={`home home--${mode}`}>
-      {mode === 'E' ? (
-        <main className="mosaic">
-          {(() => {
-            let column = 0;
-            return sections.map(({ model, width }) => {
-              const start = column % 12;
-              column += width;
+    <>
+      {top.render(current === 'top')}
+      <div className={`home home--${mode}`}>
+        {mode === 'E' ? (
+          <main className="mosaic" ref={mosaicRef}>
+            {sections.map(({ model, width }) => {
               const isExpanded = expanded === model.id;
-              // The expanded panel grows toward the middle of the page.
-              const side = start + width / 2 > 6 ? 'right' : 'left';
               return (
                 <div
                   key={model.id}
-                  className={`mosaic__cell${current === model.id ? ' mosaic__cell--active' : ''}`}
-                  style={{ gridColumn: `span ${width}` } as CSSProperties}
+                  className={[
+                    'mosaic__cell',
+                    current === model.id && 'mosaic__cell--active',
+                    current === model.id && onTitle && 'mosaic__cell--titled',
+                    isExpanded && 'mosaic__cell--expanded',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  style={{ '--span': width } as CSSProperties}
                   data-section={model.id}
+                  data-width={width}
                   onMouseEnter={hover(model.id)}
+                  onClick={clickTitle(model)}
                 >
                   {isExpanded ? (
                     <>
@@ -174,45 +314,49 @@ export function Home({ sections, center, apps, paused, onOpenConfig, notice }: H
                   )}
                 </div>
               );
-            });
-          })()}
-        </main>
-      ) : (
-        <main className="one-thing">
-          <div className={`one-thing__center${current === 'center' ? ' one-thing__center--active' : ''}`} onMouseEnter={hover('center')}>
-            {center?.render(current === 'center')}
-          </div>
-          <div className="one-thing__summaries" style={{ gridTemplateColumns: `repeat(${Math.max(1, sections.length)}, minmax(0, 1fr))` }}>
-            {sections.map(({ model }) => (
-              <div key={model.id} className="one-thing__slot" data-section={model.id} onMouseEnter={hover(model.id)}>
-                <button type="button" className={`summary${current === model.id ? ' summary--active' : ''}`} onClick={() => goTo(model.id)}>
-                  <span className="section-label">{model.label}</span>
-                  {model.summary}
-                </button>
-                {expanded === model.id && (
-                  <div className="one-thing__expanded" onMouseLeave={() => mouseMoved && goTo('center')}>
-                    {model.render(true)}
-                  </div>
-                )}
-              </div>
+            })}
+          </main>
+        ) : (
+          <main className="one-thing">
+            <div className={`one-thing__center${current === 'center' ? ' one-thing__center--active' : ''}`} onMouseEnter={hover('center')}>
+              {center?.render(current === 'center')}
+            </div>
+            <div className="one-thing__summaries" style={{ gridTemplateColumns: `repeat(${Math.max(1, sections.length)}, minmax(0, 1fr))` }}>
+              {sections.map(({ model, width }) => (
+                <div key={model.id} className="one-thing__slot" data-section={model.id} onMouseEnter={hover(model.id)}>
+                  <button type="button" className={`summary${current === model.id ? ' summary--active' : ''}`} onClick={() => goTo(model.id)}>
+                    <span className="section-label">{model.label}</span>
+                    {model.summary}
+                  </button>
+                  {expanded === model.id && (
+                    <div
+                      className={`one-thing__expanded${width > 4 ? ' one-thing__expanded--wide' : ''}${onTitle ? ' one-thing__expanded--titled' : ''}`}
+                      onMouseLeave={() => mouseMoved && !grabbing && goTo('center')}
+                      onClick={clickTitle(model)}
+                    >
+                      {model.render(true)}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </main>
+        )}
+        {expanded && <div className="home__veil" aria-hidden="true" onClick={() => (mode === 'D' ? goTo('center') : setCollapsed(true))} />}
+        <footer className="home__footer">
+          {notice && <p className="home__notice">{notice}</p>}
+          <p className="home__keys keys" aria-hidden="true">
+            {[...legend, ...(modalNow ? [] : GLOBAL_LEGEND)].map(([keys, label], index) => (
+              <span key={`${index}-${label}`}>
+                {keys.map((key) => (
+                  <kbd key={key}>{key}</kbd>
+                ))}{' '}
+                {label}
+              </span>
             ))}
-          </div>
-        </main>
-      )}
-      {expanded && <div className="home__veil" aria-hidden="true" onClick={() => (mode === 'D' ? goTo('center') : setCollapsed(true))} />}
-      <footer className="home__footer">
-        {notice && <p className="home__notice">{notice}</p>}
-        <p className="home__keys keys" aria-hidden="true">
-          {[...legend, ...GLOBAL_LEGEND].map(([keys, label]) => (
-            <span key={label}>
-              {keys.map((key) => (
-                <kbd key={key}>{key}</kbd>
-              ))}{' '}
-              {label}
-            </span>
-          ))}
-        </p>
-      </footer>
-    </div>
+          </p>
+        </footer>
+      </div>
+    </>
   );
 }

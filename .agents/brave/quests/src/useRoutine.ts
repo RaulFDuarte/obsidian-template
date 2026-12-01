@@ -7,7 +7,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { fetchRoutine, setBlockVariant, setQuestStatus, type Routine } from './flowBrave.ts';
+import { fetchRoutine, postponeBlock, setBlockVariant, setQuestStatus, type Routine } from './flowBrave.ts';
 import { withActiveVariant } from './blockVariant.ts';
 import type { Quest, QuestStatus } from './types.ts';
 
@@ -52,6 +52,26 @@ export function useRoutine(enabled: boolean) {
     [loaded]
   );
 
+  /** A block starts later today only (the service forgets it at the turn of the day). */
+  const postpone = useCallback(
+    (blockId: string, time: string) => {
+      if (loaded === undefined) return;
+      setRoutine({
+        ...loaded,
+        blocks: loaded.blocks.map((block) => {
+          if (block.id !== blockId) return block;
+          const original = block.originalStart ?? block.scheduledStart;
+          const { originalStart: _original, ...rest } = block;
+          return time === original ? rest : { ...rest, scheduledStart: time, originalStart: original };
+        }),
+      });
+      void postponeBlock(blockId, time).then((result) => {
+        if (!result.ok) setNotice(`Não consegui adiar o bloco: ${result.warnings.join(' ')}`);
+      });
+    },
+    [loaded]
+  );
+
   return {
     blocks: loaded?.blocks ?? [],
     questsById: loaded?.questsById ?? new Map<string, Quest>(),
@@ -60,5 +80,6 @@ export function useRoutine(enabled: boolean) {
     notice,
     setStatuses,
     setVariant,
+    postpone,
   } as const;
 }

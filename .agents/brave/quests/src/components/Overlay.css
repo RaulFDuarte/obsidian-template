@@ -1,0 +1,104 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  padding: 1.75rem;
+}
+
+.overlay__veil {
+  position: absolute;
+  inset: 0;
+  background: rgb(8 6 28 / 50%);
+  backdrop-filter: blur(10px);
+}
+
+.overlay__panel {
+  position: relative;
+  scrollbar-color: rgb(255 255 255 / 16%) transparent;
+  width: min(92rem, 100%);
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 1.1rem;
+  background: var(--surface-raised);
+  border: 1px solid rgb(255 255 255 / 9%);
+  box-shadow: 0 2rem 6rem rgb(0 0 0 / 55%);
+  overflow: hidden;
+  animation: overlay-in 160ms ease-out;
+}
+
+/* Quiet scrollbars on the dark panel (scrollbar-color inherits; the width does not). */
+.overlay__panel * {
+  scrollbar-width: thin;
+}
+
+.overlay__header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.95rem 1.4rem 0.7rem;
+  border-bottom: 1px solid rgb(255 255 255 / 6%);
+}
+
+.overlay__label {
+  color: var(--accent-side);
+}
+
+.overlay__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.overlay__footer {
+  flex: none;
+  padding: 0.6rem 1.4rem 0.75rem;
+  border-top: 1px solid rgb(255 255 255 / 6%);
+}
+
+.overlay__notice {
+  margin: 0 0 0.45rem;
+  font-size: 0.82rem;
+  color: var(--accent-amber);
+}
+
+.overlay__keys {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.1rem;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--ink-muted);
+}
+
+/* The palette: a short panel near the top, like a command bar. */
+.overlay--palette {
+  place-items: start center;
+  padding-top: 14vh;
+}
+
+.overlay--palette .overlay__panel {
+  width: min(40rem, 100%);
+  height: auto;
+  max-height: 70vh;
+}
+
+/* Entrances move but never fade: an animation that stalls (a hidden window throttles
+   them) must leave the overlay fully opaque, never half-transparent. */
+@keyframes overlay-fade {
+  from {
+    transform: translateY(-0.2rem);
+  }
+}
+
+@keyframes overlay-in {
+  from {
+    transform: translateY(0.5rem) scale(0.985);
+  }
+}

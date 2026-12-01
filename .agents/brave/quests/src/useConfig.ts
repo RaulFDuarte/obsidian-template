@@ -1,7 +1,8 @@
 /**
  * The page's config (flow.config.json, key `brave`, through the service):
- * which sections show, in what order and width, the top bar's apps, the
- * followed channels and the newsletter feeds. Saved as soon as it changes.
+ * which sections show, in what order and width, how many favorites the top
+ * bar shows, the weather's city, the followed channels and the newsletter
+ * feeds. Saved as soon as it changes.
  */
 
 import { useEffect, useState } from 'react';

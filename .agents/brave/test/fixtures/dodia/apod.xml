@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:apod="https://science.nasa.gov/apod/">
+<channel>
+	<title>APOD Basic</title>
+	<description>APOD Basic markup feed.</description>
+	<link>https://science.nasa.gov/</link>
+	<atom:link href="https://science.nasa.gov/feed/apod-basic/" rel="self" type="application/rss+xml" />
+	<language>en-us</language>
+	<item>
+		<title>Supermoon Before Star Cluster</title>
+		<link>https://science.nasa.gov/image-article/apod-2026-november-30-supermoon-before-star-cluster/</link>
+		<guid isPermaLink="true">https://science.nasa.gov/image-article/apod-2026-november-30-supermoon-before-star-cluster/</guid>
+		<pubDate>Mon, 30 Nov 2026 05:05:00 +0000</pubDate>
+		<apod:url>https://science.nasa.gov/image-article/apod-2026-november-30-supermoon-before-star-cluster/</apod:url>
+		<apod:hdurl>https://assets.science.nasa.gov/dynamicimage/assets/science/cds/apod/apod/2026/november/BeaverMoon_Keolin_3200.jpg?w=3200&#038;h=4000&#038;fit=clip</apod:hdurl>
+		<apod:discussion>https://asterisk.apod.com/discuss_apod.php?date=261130</apod:discussion>
+		<apod:credit><![CDATA[<a href="https://www.instagram.com/the.z.axis">Zubuyer Kaolin</a>]]></apod:credit>
+		<apod:copyright><![CDATA[<a href="https://www.instagram.com/the.z.axis">Zubuyer Kaolin</a>]]></apod:copyright>
+		<apod:alt>A cluster of stars dominated by bright blue stars appears in the top half the frame, with dust spread around. To the lower right is a nearly full Moon.</apod:alt>
+		<apod:primary_image_alt>A cluster of stars dominated by bright blue stars appears in the top half the frame, with dust spread around. To the lower right is a nearly full Moon.</apod:primary_image_alt>
+		<apod:explanation><![CDATA[<strong>Explanation:</strong> Sometimes, the Moon visits the Pleiades. Technically, this means that the orbit of <a href="https://science.nasa.gov/moon/">our Moon</a> takes it nearly in front of the famous <a href="https://science.nasa.gov/image-article/apod-2026-february-23-pleiades-the-seven-sisters-star-cluster/">Pleiades star cluster</a>, which is far in the distance. The technical term for the event is a <a href="https://en.wikipedia.org/wiki/Conjunction_(astronomy)">conjunction</a>, and the Moon is famous for its passings <a href="https://science.nasa.gov/image-article/apod-2025-april-8-moon-visits-sister-stars/">near</a> <a href="https://science.nasa.gov/image-article/apod-2026-november-10-saturn-behind-the-moon/">all</a> <a href="https://science.nasa.gov/image-article/apod-2025-january-15-wolf-moon-engulfs-mars/">planets</a> and several well-known <a href="https://science.nasa.gov/image-article/apod-2017-may-5-the-bulls-eye-and-the-young-moon/">bright stars</a>. The Moon's tilted and <a href="https://en.wikipedia.org/wiki/Lunar_precession">precessing orbit</a> makes occultations -- when it passes directly in front of part of the <a href="https://science.nasa.gov/image-article/apod-2024-september-29-seven-dusty-sisters/">Seven Sisters star cluster</a> -- bunchy, with the current epoch <a href="https://skyandtelescope.org/astronomy-news/observing-news/watch-the-moon-occult-the-pleiades-spica-too/">starting in 2023</a> and continuing monthly until 2029. After that, though, the next occultation <a href="https://media1.tenor.com/m/vB-w7iKKQsMAAAAC/ohno.gif">won't occur</a> until 2042. Taken from <a href="https://youtu.be/41Pa82bjHR0">Dhaka</a>, <a href="https://en.wikipedia.org/wiki/Bangladesh">Bangladesh</a>, last week, the <a href="https://www.instagram.com/p/DgNXfh7EumI/">featured image</a> is a composite where previous exposures of the Pleiades taken nearby were digitally added to bring up the star cluster's <a href="https://science.nasa.gov/image-article/apod-2021-april-6-mars-and-the-pleiades-beyond-vinegar-hill/">iconic blue glow</a>. The full Moon captured, known in some cultures as a <a href="https://www.mentalfloss.com/culture/folklore-mythology/spiritual-meaning-beaver-moon">Beaver Moon</a>, was slightly closer than usual, causing its larger-than-usual appearance known as a <a href="https://science.nasa.gov/moon/supermoons/">supermoon</a>.<br><br><strong>Tomorrow's picture:</strong> open space]]></apod:explanation>
+		<description><![CDATA[<strong>Explanation:</strong> Sometimes, the Moon visits the Pleiades. Technically, this means that the orbit of <a href="https://science.nasa.gov/moon/">our Moon</a> takes it nearly in front of the famous <a href="https://science.nasa.gov/image-article/apod-2026-february-23-pleiades-the-seven-sisters-star-cluster/">Pleiades star cluster</a>, which is far in the distance. The technical term for the event is a <a href="https://en.wikipedia.org/wiki/Conjunction_(astronomy)">conjunction</a>, and the Moon is famous for its passings <a href="https://science.nasa.gov/image-article/apod-2025-april-8-moon-visits-sister-stars/">near</a> <a href="https://science.nasa.gov/image-article/apod-2026-november-10-saturn-behind-the-moon/">all</a> <a href="https://science.nasa.gov/image-article/apod-2025-january-15-wolf-moon-engulfs-mars/">planets</a> and several well-known <a href="https://science.nasa.gov/image-article/apod-2017-may-5-the-bulls-eye-and-the-young-moon/">bright stars</a>. The Moon's tilted and <a href="https://en.wikipedia.org/wiki/Lunar_precession">precessing orbit</a> makes occultations -- when it passes directly in front of part of the <a href="https://science.nasa.gov/image-article/apod-2024-september-29-seven-dusty-sisters/">Seven Sisters star cluster</a> -- bunchy, with the current epoch <a href="https://skyandtelescope.org/astronomy-news/observing-news/watch-the-moon-occult-the-pleiades-spica-too/">starting in 2023</a> and continuing monthly until 2029. After that, though, the next occultation <a href="https://media1.tenor.com/m/vB-w7iKKQsMAAAAC/ohno.gif">won't occur</a> until 2042. Taken from <a href="https://youtu.be/41Pa82bjHR0">Dhaka</a>, <a href="https://en.wikipedia.org/wiki/Bangladesh">Bangladesh</a>, last week, the <a href="https://www.instagram.com/p/DgNXfh7EumI/">featured image</a> is a composite where previous exposures of the Pleiades taken nearby were digitally added to bring up the star cluster's <a href="https://science.nasa.gov/image-article/apod-2021-april-6-mars-and-the-pleiades-beyond-vinegar-hill/">iconic blue glow</a>. The full Moon captured, known in some cultures as a <a href="https://www.mentalfloss.com/culture/folklore-mythology/spiritual-meaning-beaver-moon">Beaver Moon</a>, was slightly closer than usual, causing its larger-than-usual appearance known as a <a href="https://science.nasa.gov/moon/supermoons/">supermoon</a>.<br><br><strong>Tomorrow's picture:</strong> open space]]></description>
+		<content:encoded><![CDATA[<!doctype html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title> APOD: 2026 November 30 - Supermoon Before Star Cluster</title>
+<link rel="canonical" href="https://science.nasa.gov/image-article/apod-2026-november-30-supermoon-before-star-cluster/">
+<!-- gsfc meta tags -->
+<meta name="orgcode" content="661">
+<meta name="rno" content="Dana Bolles">
+<meta name="content-owner" content="Robert Nemiroff">
+<meta name="webmaster" content="Stephen.F.Fantasia.1">
+<meta name="description" content="Explanation: Sometimes, the Moon visits the Pleiades. Technically, this means that the orbit of our Moon takes it nearly in front of the famous Pleiades star cluster, which is far in the distance. The technical term for the event is a conjunction, and the Moon is famous for its passings near all planets and several well-known bright stars. The Moon&#039;s tilted and precessing orbit makes occultations -- when it passes directly in front of part of the Seven Sisters star cluster -- bunchy, with the current epoch starting in 2023 and continuing monthly until 2029. After that, though, the next occultation won&#039;t occur until 2042. Taken from Dhaka, Bangladesh, last week, the featured image is a composite where previous exposures of the Pleiades taken nearby were digitally added to bring up the star cluster&#039;s iconic blue glow. The full Moon captured, known in some cultures as a Beaver Moon, was slightly closer than usual, causing its larger-than-usual appearance known as a supermoon.Tomorrow&#039;s picture: open space">
+<!-- -->
+<meta name="keywords" content="supermoon before star cluster">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Supermoon Before Star Cluster">
+<meta property="og:url" content="https://science.nasa.gov/image-article/apod-2026-november-30-supermoon-before-star-cluster/">
+<meta property="og:site_name" content="NASA Science">
+<meta property="og:image" content="https://assets.science.nasa.gov/dynamicimage/assets/science/cds/apod/apod/2026/november/BeaverMoon_Keolin_3200.jpg?w=3200&#038;h=4000&#038;fit=clip">
+<meta property="og:image:secure_url" content="https://assets.science.nasa.gov/dynamicimage/assets/science/cds/apod/apod/2026/november/BeaverMoon_Keolin_3200.jpg?w=3200&#038;h=4000&#038;fit=clip">
+<meta property="og:image:alt" content="A cluster of stars dominated by bright blue stars appears in the top half the frame, with dust spread around. To the lower right is a nearly full Moon.">
+<meta property="article:published_time" content="2026-11-30T00:05:00-05:00">
+<meta property="article:modified_time" content="2026-11-29T13:51:04-05:00">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Supermoon Before Star Cluster">
+<meta name="twitter:site" content="@NASA">
+<meta name="twitter:creator" content="@NASA">
+<meta name="twitter:image" content="https://assets.science.nasa.gov/dynamicimage/assets/science/cds/apod/apod/2026/november/BeaverMoon_Keolin_3200.jpg?w=3200&#038;h=4000&#038;fit=clip">
+</head>
+<body BGCOLOR="#F4F4FF" text="#000000" link="#0000FF" vlink="#7F0F9F"
+alink="#FF0000">
+
+<center>
+<h1> Astronomy Picture of the Day </h1>
+<p>
+
+<a href="https://science.nasa.gov/apod/archive/">Discover the cosmos!</a>
+Each day a different image or photograph of our fascinating universe is
+featured, along with a brief explanation written by a professional astronomer.
+<p>
+
+2026 November 30<br>
+
+<a href="https://assets.science.nasa.gov/dynamicimage/assets/science/cds/apod/apod/2026/november/BeaverMoon_Keolin_3200.jpg">
+<IMG SRC="https://assets.science.nasa.gov/dynamicimage/assets/science/cds/apod/apod/2026/november/BeaverMoon_Keolin_3200.jpg" alt="A cluster of stars dominated by bright blue stars appears in the top half the frame, with dust spread around. To the lower right is a nearly full Moon."></a>
+</center>
+
+<center>
+<b> Supermoon Before Star Cluster </b> <br>
+
+<b>Image Credit &
+<a href="https://science.nasa.gov/apod/about-apod/">Copyright</a>:</b>
+
+<a href="https://www.instagram.com/the.z.axis">Zubuyer Kaolin</a>
+</center>
+
+<p>
+
+<b> Explanation: </b>
+
+<strong>Explanation:</strong> Sometimes, the Moon visits the Pleiades. Technically, this means that the orbit of <a href="https://science.nasa.gov/moon/">our Moon</a> takes it nearly in front of the famous <a href="https://science.nasa.gov/image-article/apod-2026-february-23-pleiades-the-seven-sisters-star-cluster/">Pleiades star cluster</a>, which is far in the distance. The technical term for the event is a <a href="https://en.wikipedia.org/wiki/Conjunction_(astronomy)">conjunction</a>, and the Moon is famous for its passings <a href="https://science.nasa.gov/image-article/apod-2025-april-8-moon-visits-sister-stars/">near</a> <a href="https://science.nasa.gov/image-article/apod-2026-november-10-saturn-behind-the-moon/">all</a> <a href="https://science.nasa.gov/image-article/apod-2025-january-15-wolf-moon-engulfs-mars/">planets</a> and several well-known <a href="https://science.nasa.gov/image-article/apod-2017-may-5-the-bulls-eye-and-the-young-moon/">bright stars</a>. The Moon's tilted and <a href="https://en.wikipedia.org/wiki/Lunar_precession">precessing orbit</a> makes occultations -- when it passes directly in front of part of the <a href="https://science.nasa.gov/image-article/apod-2024-september-29-seven-dusty-sisters/">Seven Sisters star cluster</a> -- bunchy, with the current epoch <a href="https://skyandtelescope.org/astronomy-news/observing-news/watch-the-moon-occult-the-pleiades-spica-too/">starting in 2023</a> and continuing monthly until 2029. After that, though, the next occultation <a href="https://media1.tenor.com/m/vB-w7iKKQsMAAAAC/ohno.gif">won't occur</a> until 2042. Taken from <a href="https://youtu.be/41Pa82bjHR0">Dhaka</a>, <a href="https://en.wikipedia.org/wiki/Bangladesh">Bangladesh</a>, last week, the <a href="https://www.instagram.com/p/DgNXfh7EumI/">featured image</a> is a composite where previous exposures of the Pleiades taken nearby were digitally added to bring up the star cluster's <a href="https://science.nasa.gov/image-article/apod-2021-april-6-mars-and-the-pleiades-beyond-vinegar-hill/">iconic blue glow</a>. The full Moon captured, known in some cultures as a <a href="https://www.mentalfloss.com/culture/folklore-mythology/spiritual-meaning-beaver-moon">Beaver Moon</a>, was slightly closer than usual, causing its larger-than-usual appearance known as a <a href="https://science.nasa.gov/moon/supermoons/">supermoon</a>.<br><br><strong>Tomorrow's picture:</strong> open space
+<p> <center>
+
+
+<p> <hr>
+<a href="https://science.nasa.gov/image-article/apod-2026-november-29-barnard-68-dark-molecular-cloud/">&lt;</a>
+| <a href="https://science.nasa.gov/apod/archive/">Archive</a>
+| <a href="https://science.nasa.gov/apod/archive/">Index</a>
+| <a href="https://science.nasa.gov/apod/archive/">Search</a>
+| <a href="https://science.nasa.gov/apod/calendar/">Calendar</a>
+| <a href="/feed/apod-basic/">RSS</a>
+| <a href="https://science.nasa.gov/apod/education-links/">Education</a>
+| <a href="https://science.nasa.gov/apod/about-apod/">About APOD</a>
+| <a href="https://asterisk.apod.com/discuss_apod.php?date=261130">Discuss</a>
+| &gt;
+
+<hr><p>
+<b> Authors & editors: </b>
+Robert Nemiroff, Jerry Bonnell, Cecilia Chirenti, Keighley Rockcliffe<br>
+<b>NASA Official: </b> Dana Bolles<a href="https://science.nasa.gov/apod/about-apod/">Specific rights apply</a>.<br>
+<a href="http://www.nasa.gov/about/highlights/HP_Privacy.html">NASA Web
+Privacy Policy and Important Notices</a><br>
+<b>A service of:</b>
+<a href="http://astrophysics.gsfc.nasa.gov/">ASD</a> at
+<a href="http://www.nasa.gov/">NASA</a> /
+<a href="http://www.nasa.gov/centers/goddard/">GSFC</a>
+<br><b>&</b> <a href="http://www.mtu.edu/">Michigan Tech. U.</a><br>
+</center>
+</body>
+</html>]]></content:encoded>
+	</item>
+</channel>
+</rss>

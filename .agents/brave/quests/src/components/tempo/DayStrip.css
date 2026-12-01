@@ -1,0 +1,333 @@
+/* The day strip. The level being edited carries the selection colour (as on the
+   home screen); levels already passed keep their choice in a quieter outline. */
+.day-strip {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.9rem 1rem 1rem;
+  border: 1px solid rgb(255 255 255 / 8%);
+  border-radius: 14px;
+  background: var(--surface-raised);
+  color: var(--ink);
+  font-family: var(--font-display);
+}
+
+.day-strip__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0 0.35rem;
+}
+
+.day-strip__month {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.25em;
+  color: var(--ink-muted);
+  animation: day-strip-in 180ms ease;
+}
+
+.day-strip__crumbs {
+  display: flex;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.15em;
+  color: rgb(139 143 168 / 60%);
+}
+
+.day-strip__crumbs li + li::before {
+  content: '›';
+  margin-right: 0.4rem;
+  color: rgb(139 143 168 / 45%);
+}
+
+.day-strip__crumb--done {
+  color: var(--ink-muted);
+}
+
+.day-strip__crumb--on {
+  color: var(--ink);
+}
+
+.day-strip__row {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.day-strip__nav {
+  align-self: stretch;
+  margin-top: 1rem;
+  padding: 0 0.35rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: none;
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: 1.25rem;
+  cursor: pointer;
+  transition: color 150ms ease, background-color 150ms ease;
+}
+
+.day-strip__nav:hover {
+  color: var(--ink);
+  background: var(--surface-hover);
+}
+
+/* Headroom on top for the month label that appears where a month turns. */
+.day-strip__days {
+  display: flex;
+  gap: 0.3rem;
+  padding-top: 1rem;
+}
+
+.day-strip__day {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  width: 3.1rem;
+  padding: 0.45rem 0 0.4rem;
+  border: 1.5px solid transparent;
+  border-radius: 0.6rem;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.day-strip__day:hover {
+  background: var(--surface-hover);
+}
+
+.day-strip__weekday {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.05em;
+  color: var(--ink-muted);
+}
+
+.day-strip__number {
+  font-size: 1.15rem;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.day-strip__day--weekend .day-strip__number {
+  color: rgb(237 235 250 / 62%);
+}
+
+.day-strip__day--today .day-strip__weekday {
+  color: var(--accent-side);
+}
+
+.day-strip__day--selected {
+  background: var(--surface-hover);
+  border-color: var(--selection);
+  box-shadow: 0 0 0 3px rgb(237 235 250 / 12%);
+}
+
+.day-strip__day--selected .day-strip__number {
+  color: var(--ink);
+}
+
+/* Below level 0 the day is settled: it keeps a quiet outline. */
+.day-strip:not(.day-strip--level-0) .day-strip__day--selected {
+  border-color: rgb(237 235 250 / 32%);
+  box-shadow: none;
+}
+
+.day-strip__day--month-start {
+  margin-left: 0.7rem;
+}
+
+.day-strip__day--month-start::before {
+  content: '';
+  position: absolute;
+  top: 0.3rem;
+  bottom: 0.3rem;
+  left: calc(-0.5rem - 1.5px);
+  width: 1px;
+  background: rgb(255 255 255 / 14%);
+}
+
+.day-strip__turn {
+  position: absolute;
+  top: -1.05rem;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--accent-main);
+}
+
+.day-strip__dots {
+  display: flex;
+  gap: 3px;
+  height: 4px;
+  margin-top: 0.1rem;
+}
+
+.day-strip__dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--ink-muted);
+}
+
+.day-strip__dot--routine {
+  background: var(--accent-side);
+}
+
+.day-strip__dot--mission {
+  background: var(--accent-main);
+}
+
+.day-strip__levels {
+  display: grid;
+  grid-template-columns: minmax(15rem, 1fr) auto;
+  gap: 1.25rem;
+  padding: 0.85rem 0.35rem 0;
+  border-top: 1px solid rgb(255 255 255 / 6%);
+  animation: day-strip-in 160ms ease;
+}
+
+.day-strip__label {
+  margin: 0 0 0.55rem;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 400;
+  letter-spacing: 0.2em;
+  color: var(--ink-muted);
+}
+
+.day-strip__list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.day-strip__item {
+  display: grid;
+  grid-template-columns: 2.9rem minmax(0, 1fr);
+  align-items: center;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid rgb(255 255 255 / 6%);
+  border-radius: 0.45rem;
+  background: var(--surface-solid);
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: opacity 150ms ease, box-shadow 150ms ease;
+}
+
+.day-strip__item--routine {
+  border-color: rgb(79 182 168 / 28%);
+  background: rgb(79 182 168 / 15%);
+}
+
+.day-strip__item--task .day-strip__title {
+  color: rgb(237 235 250 / 80%);
+}
+
+.day-strip__item--slot {
+  border: 1.5px solid var(--accent-main);
+  background: rgb(232 184 75 / 13%);
+  color: var(--accent-main);
+  font-weight: 500;
+  cursor: default;
+}
+
+.day-strip--level-1 .day-strip__item--slot {
+  box-shadow: 0 0 0 3px rgb(232 184 75 / 14%);
+}
+
+.day-strip__time {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.day-strip__item--slot .day-strip__time {
+  color: var(--accent-main);
+}
+
+.day-strip__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.day-strip__empty {
+  margin: 0.5rem 0 0;
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+}
+
+.day-strip--level-2 .day-strip__order {
+  opacity: 0.55;
+}
+
+.day-strip__clock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.day-strip__clock .day-strip__label {
+  align-self: flex-start;
+}
+
+/* Level 1: where the dial will open, one → away. */
+.day-strip__open-dial {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  width: 8.5rem;
+  height: 8.5rem;
+  border: 1.5px dashed rgb(255 255 255 / 16%);
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  cursor: pointer;
+  transition: border-color 150ms ease, color 150ms ease;
+}
+
+.day-strip__open-dial:hover {
+  border-color: rgb(255 255 255 / 32%);
+  color: var(--ink);
+}
+
+.day-strip__open-dial kbd {
+  padding: 0.05rem 0.35rem;
+  border: 1px solid rgb(255 255 255 / 18%);
+  border-bottom-width: 2px;
+  border-radius: 0.3rem;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  color: var(--ink);
+}
+
+@keyframes day-strip-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}

@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { QuestScreen } from './components/QuestScreen.tsx';
-import { VariantPicker } from './components/VariantPicker.tsx';
 import { Dashboard } from './components/Dashboard.tsx';
 import { Home } from './components/Home.tsx';
-import { TopBar } from './components/TopBar.tsx';
 import { ConfigOverlay } from './components/ConfigOverlay.tsx';
 import { FocusScreen } from './components/FocusScreen.tsx';
 import { createQuestSession, currentQuest, applyQuestAction, isSessionComplete, queueFromVariant, toggleDone } from './questSession.ts';
@@ -18,14 +16,20 @@ import { useMissions } from './useMissions.tsx';
 import { useToday } from './useToday.tsx';
 import { useVideos } from './useVideos.tsx';
 import { useDaily } from './useDaily.tsx';
+import { useFavorites } from './useFavorites.ts';
+import { useWeather } from './useWeather.ts';
+import { useTop } from './useTop.tsx';
+import { usePlanner } from './usePlanner.tsx';
+import { useProjects } from './useProjects.ts';
+import { localeFirstDay } from './calendar.ts';
+import { projectId } from './useToday.tsx';
+import { FAVORITES_MIN } from './favorites.ts';
 import { takeBacklogTurn } from './storage.ts';
-import type { CenterModel, Legend, SectionModel } from './sections.ts';
+import { useOverlays } from './useOverlays.tsx';
+import { ownedByTarget, type CenterModel, type Legend, type SectionModel } from './sections.ts';
 import type { Block, Quest } from './types.ts';
 
-type AppPhase =
-  | { kind: 'home' }
-  | { kind: 'picking-variant'; blockId: string }
-  | { kind: 'in-session'; blockId: string; session: ReturnType<typeof createQuestSession>; total: number };
+type AppPhase = { kind: 'home' } | { kind: 'in-session'; blockId: string; session: ReturnType<typeof createQuestSession>; total: number };
 
 const FOCUS_LEGEND: Legend = [
   [['E'], 'encerrar'],
@@ -38,6 +42,7 @@ const BLOCK_LEGEND: Legend = [
   [['↑', '↓'], 'escolher'],
   [['C'], 'concluir'],
   [['Enter'], 'iniciar bloco'],
+  [['A'], 'adiar'],
   [['V'], 'variante'],
 ];
 
@@ -48,6 +53,9 @@ const questsOf = (block: Block, questsById: ReadonlyMap<string, Quest>) =>
     .filter((quest): quest is Quest => quest !== undefined && quest.status !== 'waiting');
 const isOpen = (quest: Quest) => quest.status === 'pending' || quest.status === 'snoozed';
 
+// Entry points of the global keys for the fronts that plug into the home (L7: the mission creator;
+// L8: Projetos, Notas e recursos and the palette). Each is a stub until its front replaces it.
+
 export function App() {
   const { config, save } = useConfig();
   const sections = activeSections(config);
@@ -55,7 +63,8 @@ export function App() {
   const [today] = useState(() => localDate(new Date()));
   const [turn] = useState(() => (isInsideExtension() ? takeBacklogTurn(today) : 0));
   const [notice, setNotice] = useState<string>();
-  const [configOpen, setConfigOpen] = useState(false);
+  /** The config overlay, and where it opens (Enter on the weather: at the city). */
+  const [configOpen, setConfigOpen] = useState<false | 'main' | 'city'>(false);
   const noteRef = useRef<HTMLInputElement>(null);
 
   const routine = useRoutine(on.has('hoje'));
@@ -91,28 +100,91 @@ export function App() {
     setPhase({ kind: 'in-session', blockId: block.id, session, total: activeQuests.length });
   };
 
+  const projects = useProjects(isInsideExtension());
+  const loadedConfig = config !== 'loading' && config ? config : undefined;
+
+  // Creating and scheduling: the sheets (creator, day strip, relative dial, variant) over the page.
+  const reloadToday = useRef(() => {});
+  const planner = usePlanner({
+    today,
+    blocks: routine.blocks,
+    projects: projects.projects === 'loading' ? undefined : projects.projects,
+    reloadProjects: projects.reload,
+    setVariant: routine.setVariant,
+    postponeBlock: routine.postpone,
+    onChanged: () => reloadToday.current(),
+    onNotice: setNotice,
+  });
+
   const hoje = useToday({
     enabled: on.has('hoje'),
+    today,
+    projects: projects.projects,
+    setProjects: projects.setProjects,
+    reloadProjects: projects.reload,
+    firstDay: loadedConfig?.firstDay ?? localeFirstDay(navigator.language),
+    weekGrid: loadedConfig?.weekGrid ?? false,
+    resolveCard: (cardId) => {
+      const item = missions.byId.get(cardId);
+      const mission = item && (item.kind === 'task' ? projects.byId.get(projectId(cardId)) : projects.byGroup.get(item.title));
+      return mission && { id: mission.id, title: item.title };
+    },
+    onPlaced: (cardId) => missions.placed(cardId),
+    detailsFor: projects.detailsForMission,
     blocks: routine.blocks,
     questsById,
     routineMissing: routine.missing,
     onStartBlock: startSession,
-    onVariant: (blockId) => setPhase({ kind: 'picking-variant', blockId }),
-    onOpenGroup: focus.start,
+    onVariant: planner.pickVariant,
+    onPostponeBlock: planner.postponeBlock,
+    onSchedule: planner.schedule,
+    onOpenMission: focus.start,
     onNotice: setNotice,
   });
+  reloadToday.current = hoje.reload;
   const missions = useMissions({
     enabled: on.has('missoes'),
     today,
     turn,
     onOpen: (item) => focus.start(item.id, item.title),
-    onScheduled: hoje.reload,
+    onPlace: (item) => hoje.place(item.id),
+    placing: hoje.placing,
+    onCreate: planner.openCreator,
+    detailsFor: projects.detailsForCard,
     onNotice: setNotice,
   });
   const videos = useVideos({ enabled: on.has('youtube'), today, turn, onNotice: setNotice });
   const daily = useDaily(on.has('dodia'));
 
-  // The block left Rotinas.md while a session or variant choice was open: nothing to go on with.
+  const favorites = useFavorites();
+  const loaded = loadedConfig;
+  const weather = useWeather(config === 'loading' ? 'loading' : (config?.city ?? null));
+  const top = useTop({
+    favorites,
+    limit: loaded?.favoritesOnTop ?? FAVORITES_MIN,
+    weather,
+    onCity: () => loaded && setConfigOpen('city'),
+  });
+
+  // Projetos (P), Notas e recursos (O) and the palette (/), over the page.
+  const overlays = useOverlays({
+    today,
+    onOpenMission: focus.start,
+    onOpenConfig: () => loaded && setConfigOpen('main'),
+    onChanged: hoje.reload,
+  });
+
+  // The old config apps go to the bookmarks bar once (no URL twice); then the key leaves the config.
+  const migrating = useRef(false);
+  useEffect(() => {
+    if (!loaded?.legacyApps.length || migrating.current) return;
+    migrating.current = true;
+    void favorites.migrate(loaded.legacyApps).then((done) => {
+      if (done) void save({ ...loaded, legacyApps: [] });
+    });
+  }, [loaded, favorites, save]);
+
+  // The block left Rotinas.md while a session was open: nothing to go on with.
   const lostBlock = phase.kind !== 'home' && phaseBlock === undefined;
   useEffect(() => {
     if (lostBlock) setPhase({ kind: 'home' });
@@ -125,18 +197,6 @@ export function App() {
   // All the data comes from the flow-brave service, which only answers the extension.
   if (!isInsideExtension()) {
     return <p className="app__outside">Abra pela nova aba do Brave, com a extensão do flow-brave carregada.</p>;
-  }
-
-  if (phase.kind === 'picking-variant' && phaseBlock) {
-    return (
-      <VariantPicker
-        block={phaseBlock}
-        onSelect={(variantId) => {
-          routine.setVariant(phaseBlock.id, variantId);
-          setPhase({ kind: 'home' });
-        }}
-      />
-    );
   }
 
   if (phase.kind === 'in-session' && phaseBlock) {
@@ -190,7 +250,7 @@ export function App() {
           onGoToGroup={focus.actions.goToGroup}
           onAddNote={focus.actions.addNote}
           {...(motivationHint ? { motivationHint } : {})}
-          {...(focus.notice ? { notice: focus.notice } : {})}
+          {...(focus.notice || current.warnings ? { notice: focus.notice ?? current.warnings!.join(' ') } : {})}
         />
       ),
       command: (cmd) => {
@@ -215,7 +275,7 @@ export function App() {
           block={blockNow}
           questsById={questsById}
           onStart={() => startSession(blockNow.id)}
-          onChangeVariant={() => setPhase({ kind: 'picking-variant', blockId: blockNow.id })}
+          onChangeVariant={() => planner.pickVariant(blockNow.id)}
           onMarkWaiting={(id) => {
             const quest = questsById.get(id);
             if (quest) setQuest({ ...quest, status: 'waiting' });
@@ -229,31 +289,36 @@ export function App() {
         />
       ),
       command: (cmd) => {
-        if (cmd === 'toggle') quests[index] && toggleQuest(quests[index].id);
+        if (cmd === 'toggle' || cmd === 'complete') quests[index] && toggleQuest(quests[index].id);
         else if (cmd === 'open') startSession(blockNow.id);
-        else if (cmd === 'variant') setPhase({ kind: 'picking-variant', blockId: blockNow.id });
+        else if (cmd === 'variant' && blockNow.variants.length > 1) planner.pickVariant(blockNow.id);
+        else if (cmd === 'postpone') planner.postponeBlock(blockNow.id);
         else return false;
         return true;
       },
-      legend: BLOCK_LEGEND,
+      legend: blockNow.variants.length > 1 ? BLOCK_LEGEND : BLOCK_LEGEND.filter(([keys]) => keys[0] !== 'V'),
     };
   }
 
   const models: Record<string, SectionModel> = { hoje: hoje.model, missoes: missions.model, youtube: videos, dodia: daily };
-  const apps = config !== 'loading' && config ? config.apps : [];
-
   return (
     <>
-      <TopBar apps={apps} />
       <Home
-        sections={sections.map((section) => ({ model: models[section.id]!, width: section.width }))}
+        sections={sections.map((section) => ({ model: models[section.id]!, width: models[section.id]!.width ?? section.width }))}
         center={center}
-        apps={apps}
-        paused={configOpen}
-        onOpenConfig={() => config !== 'loading' && config && setConfigOpen(true)}
+        top={top}
+        paused={configOpen !== false || overlays.open || planner.open}
+        onOpenConfig={() => loaded && setConfigOpen('main')}
+        onCreateMission={planner.openCreator}
+        onOpenProjects={() => overlays.onOpenProjects()}
+        onOpenNotes={() => overlays.onOpenNotes()}
+        onOpenPalette={overlays.onOpenPalette}
+        onCalendar={hoje.showView}
         notice={notice ?? routine.notice}
       />
-      {configOpen && config !== 'loading' && config && <ConfigOverlay config={config} onSave={save} onClose={() => setConfigOpen(false)} />}
+      {planner.element}
+      {configOpen && loaded && <ConfigOverlay config={loaded} at={configOpen} onSave={save} onClose={() => setConfigOpen(false)} />}
+      {overlays.element}
     </>
   );
 }

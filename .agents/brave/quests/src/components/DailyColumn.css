@@ -23,6 +23,7 @@
 }
 
 .daily__read {
+  overflow: hidden;
   border-radius: 0.6rem;
   background: var(--surface);
   border: 1px solid transparent;
@@ -77,10 +78,67 @@
 
 .daily__summary {
   font-size: 0.78rem;
-  line-height: 1.4;
+  line-height: 1.45;
+  white-space: pre-line;
   color: color-mix(in srgb, var(--ink) 80%, transparent);
   display: -webkit-box;
   -webkit-line-clamp: 8;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+/* With the keyboard (expanded over the neighbours), the whole text, scrolling inside when long. */
+.daily--active .daily__summary {
+  display: block;
+  max-height: 45vh;
+  overflow-y: auto;
+  padding-right: 0.3rem;
+}
+
+/* Image on top, the full width of the card, then the text. */
+.daily__image {
+  display: block;
+  width: calc(100% + 1.6rem);
+  margin: -0.6rem -0.8rem 0.35rem;
+  max-height: 8rem;
+  object-fit: cover;
+  border-radius: 0.6rem 0.6rem 0 0;
+  background: var(--surface);
+}
+
+.daily--active .daily__image {
+  max-height: 15rem;
+}
+
+.daily__detail {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  color: var(--ink-muted);
+}
+
+.daily__comments {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: -0.2rem 0.8rem 0.6rem;
+  padding: 0.2rem 0.55rem;
+  border: 1px solid color-mix(in srgb, var(--ink-muted) 60%, transparent);
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.daily__comments:hover {
+  background: var(--surface);
+}
+
+.daily__comments kbd {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  padding: 0 0.3rem;
+  border: 1px solid var(--ink-muted);
+  border-radius: 0.3rem;
 }

@@ -5,7 +5,7 @@
  * missions (tab groups synced to notes and undated tasks of Projetos), the
  * day's agenda, the focus session, the YouTube watch-later list and followed
  * channels, the daily routine (Prática/Rotinas.md), the daily reads
- * (Wikipedia, LeetCode, newsletter) and the page's config
+ * (Wikipedia, LeetCode, newsletter), today's weather and the page's config
  * (.agents/flow.config.json). The only module that knows that service
  * exists: the rules stay in backlog.ts / watchLater.ts / rulesEngine.ts, the
  * screens stay dumb.
@@ -19,9 +19,10 @@
 import type { BacklogItem } from './backlog.ts';
 import type { Video } from './watchLater.ts';
 import type { Block, Quest, QuestStatus } from './types.ts';
+import type { CalendarMission } from './calendar.ts';
 
 /** Same port as the service's WebSocket (servico.mjs, FLOW_BRAVE_PORTA). */
-const SERVICE_URL = 'http://127.0.0.1:47291';
+export const SERVICE_URL = 'http://127.0.0.1:47291';
 
 export const isInsideExtension = () => location.protocol === 'chrome-extension:';
 
@@ -38,11 +39,13 @@ interface WireItem {
   prioridade: number;
   notas: { quando: string; texto: string }[];
   tocadoEm: string;
+  excluido?: { abas: number; desde: string } | null;
 }
 interface WireFocus {
   id: string;
   titulo: string;
   desde: string;
+  avisos?: string[];
 }
 interface WireVideo {
   id: string;
@@ -62,11 +65,16 @@ interface WireAgenda {
   grupo: string | null;
 }
 interface WireDaily {
+  fonte: string;
   tipo: string;
   rotulo: string;
   titulo: string;
   resumo: string;
+  detalhe: string | null;
+  imagem: string | null;
   url: string | null;
+  comentarios: string | null;
+  fixa: boolean;
 }
 
 /** The focus session lives in the service (not in this page), because the
@@ -76,6 +84,10 @@ export interface Focus {
   id: string;
   title: string;
   startedAt: string;
+  /** What went wrong opening it (group, brain.fm). The tab that opened the
+   * mission reloads as the mission page before the answer arrives, so the
+   * service keeps them here. */
+  warnings?: string[];
 }
 
 function itemFromWire(item: WireItem): BacklogItem {
@@ -91,11 +103,14 @@ function itemFromWire(item: WireItem): BacklogItem {
     ...(item.motivo ? { motivation: item.motivo } : {}),
     ...(item.revisar ? { reviewOn: item.revisar } : {}),
     ...(item.epico ? { epic: item.epico } : {}),
+    ...(item.excluido ? { deleted: { tabs: item.excluido.abas, since: item.excluido.desde } } : {}),
   };
 }
 
 const focusFromWire = (focus: WireFocus | null): Focus | undefined =>
-  focus ? { id: focus.id, title: focus.titulo, startedAt: focus.desde } : undefined;
+  focus
+    ? { id: focus.id, title: focus.titulo, startedAt: focus.desde, ...(focus.avisos?.length ? { warnings: focus.avisos } : {}) }
+    : undefined;
 
 async function get<T>(path: string): Promise<T | undefined> {
   if (!isInsideExtension()) return undefined;
@@ -143,13 +158,24 @@ export async function fetchAgenda(): Promise<AgendaItem[] | undefined> {
 /** Checks an agenda task off in Projetos ([x] ✅ today). */
 export const completeAgendaItem = (id: string) => postAction('agenda', { acao: 'concluir', id });
 
-/** One of the day's reads (Wikipedia, LeetCode, newsletter). */
+/** One of the day's reads (fontes/dodia.mjs): a built-in source or an extra feed. */
 export interface DailyRead {
+  /** The source's key: a built-in id ("wikipedia") or the feed's URL. Same as in `Config.dailyFixed`. */
+  source: string;
+  /** The built-in id, or "feed". */
   kind: string;
   label: string;
   title: string;
+  /** Plain text; paragraphs separated by a blank line. */
   summary: string;
+  /** A short line under the title (difficulty, points, credit). */
+  detail?: string;
+  image?: string;
   url?: string;
+  /** Hacker News: the discussion page. */
+  commentsUrl?: string;
+  /** Shown on every new tab; the others take turns (one at random per new tab). */
+  fixed: boolean;
 }
 
 export async function fetchDaily(): Promise<{ reads: DailyRead[]; errors: string[] } | undefined> {
@@ -157,11 +183,16 @@ export async function fetchDaily(): Promise<{ reads: DailyRead[]; errors: string
   return (
     body && {
       reads: body.itens.map((item) => ({
+        source: item.fonte,
         kind: item.tipo,
         label: item.rotulo,
         title: item.titulo,
         summary: item.resumo,
+        ...(item.detalhe ? { detail: item.detalhe } : {}),
+        ...(item.imagem ? { image: item.imagem } : {}),
         ...(item.url ? { url: item.url } : {}),
+        ...(item.comentarios ? { commentsUrl: item.comentarios } : {}),
+        fixed: item.fixa,
       })),
       errors: body.erros,
     }
@@ -184,22 +215,54 @@ export interface Section {
   width: number;
 }
 
+/** A place for the weather, from Open-Meteo's geocoding. */
+export interface City {
+  name: string;
+  /** "São Paulo, Brasil" (state and country), to tell namesakes apart. */
+  region: string;
+  lat: number;
+  lon: number;
+}
+
 export interface Config {
   /** Every known section once, in display order; inactive ones are not fetched. */
   sections: Section[];
-  /** Shortcuts on the top bar (keys 1-9). */
-  apps: { name: string; url: string }[];
+  /** Favorites (the Brave bookmarks bar) shown on the top bar before the "+N": 10 to 20. */
+  favoritesOnTop: number;
+  /** Where the weather is for; null = the browser's location. */
+  city: City | null;
+  /** The old top bar shortcuts, until the page moves them to the bookmarks bar (then empty, and the key leaves the file). */
+  legacyApps: { name: string; url: string }[];
   /** YouTube channels whose newest video shows up in the watch-later column. */
   channels: { url: string }[];
-  /** Newsletter feeds (RSS/Atom) for the daily reads: one per day, in turn. */
+  /** Extra feeds (RSS/Atom) for the daily reads, besides the built-in sources. */
   feeds: { name: string; url: string }[];
+  /** Daily reads shown on every new tab (built-in ids or feed URLs, up to 9); the rest take turns. */
+  dailyFixed: string[];
+  /** Hoje's week as an hour grid (A) instead of a list per day (B, the default). */
+  weekGrid: boolean;
+  /** First day of the week (0 = domingo), from the vault's `weekStart`; null = the browser's locale. Read only. */
+  firstDay: number | null;
 }
+
+interface WireCity {
+  nome: string;
+  regiao: string;
+  lat: number;
+  lon: number;
+}
+const cityFromWire = (city: WireCity): City => ({ name: city.nome, region: city.regiao, lat: city.lat, lon: city.lon });
 
 interface WireConfig {
   secoes: { id: SectionId; ativa: boolean; largura: number }[];
-  apps: { nome: string; url: string }[];
+  favoritosNoTopo: number;
+  cidade: WireCity | null;
+  apps?: { nome: string; url: string }[];
   canais: { url: string }[];
   feeds: { nome: string; url: string }[];
+  leiturasFixas: string[];
+  semanaGrade: boolean;
+  inicioSemana?: number | null;
 }
 
 /** The page's config (flow.config.json, key `brave`), or undefined when the service can't be reached. */
@@ -208,9 +271,14 @@ export async function fetchConfig(): Promise<Config | undefined> {
   return (
     body && {
       sections: body.secoes.map((section) => ({ id: section.id, active: section.ativa, width: section.largura })),
-      apps: body.apps.map((app) => ({ name: app.nome, url: app.url })),
+      favoritesOnTop: body.favoritosNoTopo,
+      city: body.cidade && cityFromWire(body.cidade),
+      legacyApps: (body.apps ?? []).map((app) => ({ name: app.nome, url: app.url })),
       channels: body.canais.map((channel) => ({ url: channel.url })),
       feeds: body.feeds.map((feed) => ({ name: feed.nome, url: feed.url })),
+      dailyFixed: body.leiturasFixas,
+      weekGrid: body.semanaGrade === true,
+      firstDay: body.inicioSemana ?? null,
     }
   );
 }
@@ -218,10 +286,54 @@ export async function fetchConfig(): Promise<Config | undefined> {
 export async function saveConfig(config: Config): Promise<ActionResult> {
   return post('/config', {
     secoes: config.sections.map((section) => ({ id: section.id, ativa: section.active, largura: section.width })),
-    apps: config.apps.map((app) => ({ nome: app.name, url: app.url })),
+    favoritosNoTopo: config.favoritesOnTop,
+    cidade: config.city && { nome: config.city.name, regiao: config.city.region, lat: config.city.lat, lon: config.city.lon },
+    ...(config.legacyApps.length ? { apps: config.legacyApps.map((app) => ({ nome: app.name, url: app.url })) } : {}),
     canais: config.channels.map((channel) => ({ url: channel.url })),
     feeds: config.feeds.map((feed) => ({ nome: feed.name, url: feed.url })),
+    leiturasFixas: config.dailyFixed,
+    semanaGrade: config.weekGrid,
   });
+}
+
+/** Today's forecast where the user is (Open-Meteo, through the service, cached for an hour). */
+export interface Forecast {
+  /** WMO weather code of the day (weather.ts turns it into an icon). */
+  code: number | null;
+  min: number;
+  max: number;
+  /** Chance of rain (%) for each hour of today, 0-23; null where unknown. */
+  rain: (number | null)[];
+}
+
+export interface Weather {
+  /** The config's city; null when the forecast is for the browser's location (or there is none). */
+  city: { name: string; region: string } | null;
+  forecast: Forecast | null;
+  error: string | null;
+}
+
+/** Today's weather for the config's city or, without one, for these coordinates. undefined = service down. */
+export async function fetchWeather(coords?: { lat: number; lon: number }): Promise<Weather | undefined> {
+  const query = coords ? `?lat=${coords.lat.toFixed(3)}&lon=${coords.lon.toFixed(3)}` : '';
+  const body = await get<{
+    cidade: { nome: string; regiao: string } | null;
+    previsao: { codigo: number | null; min: number; max: number; chuva: (number | null)[] } | null;
+    erro: string | null;
+  }>(`/secao/tempo${query}`);
+  return (
+    body && {
+      city: body.cidade && { name: body.cidade.nome, region: body.cidade.regiao },
+      forecast: body.previsao && { code: body.previsao.codigo, min: body.previsao.min, max: body.previsao.max, rain: body.previsao.chuva },
+      error: body.erro,
+    }
+  );
+}
+
+/** Cities with this name (Open-Meteo geocoding), most populous first. undefined = search failed. */
+export async function searchCities(name: string): Promise<City[] | undefined> {
+  const body = await get<{ cidades: WireCity[]; erro?: string }>(`/secao/tempo?busca=${encodeURIComponent(name)}`);
+  return body && !body.erro ? body.cidades.map(cityFromWire) : undefined;
 }
 
 /** Routine statuses on the wire, as written in the note's checkboxes (fontes/rotina.mjs). */
@@ -241,6 +353,7 @@ interface WireBlock {
   id: string;
   titulo: string;
   horario: string;
+  horarioOriginal?: string | null;
   variante: string;
   variantes: { id: string; titulo: string; tarefas: string[] }[];
   tarefas: { id: string; titulo: string; principal: boolean; motivo: string | null; status: string; ultimaVez: string | null }[];
@@ -277,6 +390,7 @@ export async function fetchRoutine(): Promise<Routine | undefined> {
       id: block.id,
       label: block.titulo,
       scheduledStart: block.horario,
+      ...(block.horarioOriginal ? { originalStart: block.horarioOriginal } : {}),
       activeVariantId: block.variante,
       variants: block.variantes.map((variant) => ({
         id: variant.id,
@@ -293,6 +407,9 @@ export function setQuestStatus(questId: string, status: QuestStatus): Promise<Ac
   const [block, task] = questId.split('/');
   return postAction('rotina', { acao: 'marcar', bloco: block, tarefa: task, status: STATUS_TO_WIRE[status] });
 }
+
+/** Moves a block's start today only (null = back to the note's time); the service forgets it at the turn of the day. */
+export const postponeBlock = (blockId: string, time: string | null) => postAction('rotina', { acao: 'adiar', bloco: blockId, horario: time });
 
 /** Today's variant of a block (back to the full list on the next day). */
 export const setBlockVariant = (blockId: string, variantId: string) =>
@@ -356,12 +473,31 @@ async function post(path: string, body: Record<string, unknown>): Promise<Action
 type Source = 'foco' | 'missoes' | 'agenda' | 'rotina' | 'youtube' | 'dodia';
 const postAction = (source: Source, body: Record<string, unknown>) => post(`/acao/${source}`, body);
 
-/** Opens (or focuses) the tab group, starts the focus session and brain.fm. An
- * undated task first becomes a new tab group (its note, its Projetos line). */
-export const openItem = (id: string) => postAction('missoes', { acao: 'abrir', id });
+/** This page's own tab, when it is one (the toolbar popup isn't). Extension
+ * pages reach chrome.tabs.getCurrent without any permission. */
+async function currentTabId(): Promise<number | undefined> {
+  const tabs = (globalThis as { chrome?: { tabs?: { getCurrent?: () => Promise<{ id?: number } | undefined> } } }).chrome?.tabs;
+  try {
+    return (await tabs?.getCurrent?.())?.id;
+  } catch {
+    return undefined;
+  }
+}
 
-/** Schedules a mission (⏳ in Projetos): it leaves the missions and shows up in Hoje on that day. */
-export const scheduleItem = (id: string, date: string) => postAction('missoes', { acao: 'agendar', id, data: date });
+/** Opens a mission: starts the focus session and brain.fm, and this tab
+ * becomes the first tab of the mission's group (the group is born from it
+ * when there is none: an undated task, a group deleted in Brave). The
+ * extension then reloads this tab as the mission page. */
+export async function openItem(id: string): Promise<ActionResult> {
+  const tab = await currentTabId();
+  return postAction('missoes', { acao: 'abrir', id, ...(tab !== undefined ? { aba: tab } : {}) });
+}
+
+/** A group deleted in Brave was done: its task is checked off and the note archived. */
+export const completeDeleted = (id: string) => postAction('missoes', { acao: 'concluir', id });
+
+/** A group deleted in Brave stays a mission (task back to `[ ]`); the group comes back on the next open. */
+export const keepMission = (id: string) => postAction('missoes', { acao: 'manter', id });
 
 /** Brings the focused group to the front again, without restarting anything. */
 export const goToGroup = (id: string) => postAction('foco', { acao: 'irAoGrupo', id });
@@ -388,3 +524,157 @@ export const refreshWatchLater = () => postAction('youtube', { acao: 'atualizar'
 export const dismissFollowed = (id: string) => postAction('youtube', { acao: 'dispensar', videoId: id });
 
 export const refreshDaily = () => postAction('dodia', { acao: 'atualizar' });
+
+// --- projetos: the missions of Projetos for the calendar (fontes/projetos.mjs) -------------------
+
+interface WireMission {
+  tarefa: true;
+  id: string;
+  aberta: boolean;
+  feita: boolean;
+  titulo: string;
+  epico: boolean;
+  hora: string | null;
+  agendada: string | null;
+  prazo: string | null;
+  grupo: { nome: string } | null;
+  nota: string | null;
+  detalhes: string[];
+  filhos: WireChild[];
+}
+type WireChild = WireMission | { tarefa: false; texto: string; detalhes: string[]; filhos: WireChild[] };
+
+/** A line under a mission in Projetos: a sub-task (checkbox) or a bullet. */
+export interface SubItem {
+  text: string;
+  task: boolean;
+  done: boolean;
+  children: SubItem[];
+}
+
+export interface ProjectMission extends CalendarMission {
+  /** The area's id (its heading in Projetos, emoji and all): what `createMission` takes in `area`. */
+  areaId: string;
+  /** Has missions below it (the creator files into it with `#área/épico`). */
+  epic: boolean;
+  /** The note linked to it (the group's, or the line's first link). */
+  note?: string;
+  /** The lines under it: sub-tasks, bullets and loose text. */
+  children: SubItem[];
+}
+
+/** An area of Projetos (a heading). */
+export interface ProjectArea {
+  /** The heading, emoji and all. */
+  id: string;
+  /** The heading without the emoji. */
+  name: string;
+}
+
+export interface Projects {
+  /** The headings, in file order. */
+  areas: ProjectArea[];
+  /** Every mission of Projetos, nested ones included, in file order. */
+  missions: ProjectMission[];
+  /** The manual order of each day: `{ "YYYY-MM-DD": [id, ...] }`. */
+  order: Record<string, string[]>;
+}
+
+const looseLine = (text: string): SubItem => ({ text, task: false, done: false, children: [] });
+const subItem = (child: WireChild): SubItem =>
+  child.tarefa
+    ? { text: child.titulo, task: true, done: child.feita, children: child.filhos.map(subItem) }
+    : { text: child.texto, task: false, done: false, children: [...child.detalhes.map(looseLine), ...child.filhos.map(subItem)] };
+
+/** The missions of Projetos and the order of each day, or undefined when the service can't be reached. */
+export async function fetchProjects(): Promise<Projects | undefined> {
+  const body = await get<{ areas: { id: string; nome: string; tarefas: WireChild[] }[]; ordem: Record<string, string[]> }>('/secao/projetos');
+  if (body === undefined) return undefined;
+  const missions: ProjectMission[] = [];
+  const walk = (children: WireChild[], area: string, areaId: string) => {
+    for (const child of children) {
+      if (!child.tarefa) continue;
+      missions.push({
+        id: child.id,
+        title: child.titulo,
+        done: child.feita,
+        open: child.aberta,
+        area,
+        areaId,
+        epic: child.epico,
+        children: [...child.detalhes.map(looseLine), ...child.filhos.map(subItem)],
+        ...(child.hora ? { time: child.hora } : {}),
+        ...(child.agendada ? { scheduled: child.agendada } : {}),
+        ...(child.prazo ? { due: child.prazo } : {}),
+        ...(child.grupo ? { group: child.grupo.nome } : {}),
+        ...(child.nota ? { note: child.nota } : {}),
+      });
+      walk(child.filhos, area, areaId);
+    }
+  };
+  for (const area of body.areas) walk(area.tarefas, area.nome, area.id);
+  return { areas: body.areas.filter((area) => area.id).map((area) => ({ id: area.id, name: area.nome })), missions, order: body.ordem };
+}
+
+/** ⏳ and/or 📅 of a mission (null clears one). */
+export const scheduleMission = (id: string, dates: { data?: string | null; prazo?: string | null }) =>
+  post('/acao/projetos', { acao: 'agendar', id, ...dates });
+
+/** The manual order of a day (the Painel's calendar file): every id must be a mission. */
+export const setDayOrder = (date: string, ids: readonly string[]) => post('/acao/projetos', { acao: 'ordem', data: date, ids });
+
+/** [x] ✅ today on a mission of Projetos. */
+export const completeMission = (id: string) => post('/acao/projetos', { acao: 'concluir', id });
+
+/** The first tabs a group's note keeps (`- [title](url)` lines), for the selected card. */
+export async function fetchNoteTabs(path: string, max = 5): Promise<string[] | undefined> {
+  const body = await get<{ texto: string }>(`/vault/nota?caminho=${encodeURIComponent(path)}`);
+  if (body === undefined) return undefined;
+  return [...body.texto.matchAll(/^- \[([^\]]*)\]\([a-z][\w+.-]*:[^)]*\)/gim)].slice(0, max).map((match) => match[1]!.trim() || 'aba');
+}
+
+/** A projetos action's answer: `id` is the mission's (final) id after the write. */
+export interface MissionResult extends ActionResult {
+  id?: string;
+}
+
+async function postProjects(body: Record<string, unknown>): Promise<MissionResult> {
+  try {
+    const response = await fetch(`${SERVICE_URL}/acao/projetos`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const result = (await response.json()) as { ok: boolean; id?: string; motivo?: string };
+    return { ok: result.ok, warnings: result.motivo ? [result.motivo] : [], ...(result.id ? { id: result.id } : {}) };
+  } catch {
+    return { ok: false, warnings: ['Serviço flow-brave fora do ar.'] };
+  }
+}
+
+export interface NewMission {
+  text: string;
+  /** An area's id; without one, the service files it under 📋️ Sem Categoria. */
+  area?: string;
+  /** An epic's mission id (inside `area`). */
+  epic?: string;
+  scheduled?: string;
+  deadline?: string;
+  time?: string;
+}
+
+/** Creates a mission in Projetos (➕ today and 🆔). */
+export const createMission = (mission: NewMission) =>
+  postProjects({
+    acao: 'criar',
+    texto: mission.text,
+    ...(mission.area ? { area: mission.area } : {}),
+    ...(mission.epic ? { epico: mission.epic } : {}),
+    ...(mission.scheduled ? { agendada: mission.scheduled } : {}),
+    ...(mission.deadline ? { prazo: mission.deadline } : {}),
+    ...(mission.time ? { hora: mission.time } : {}),
+  });
+
+/** ⏳ and, when given, the time of a mission, answering its final id (A in Hoje). Takes the `t-` ids of Hoje too. */
+export const scheduleMissionAt = (id: string, date: string, time?: string) =>
+  postProjects({ acao: 'agendar', id, data: date, ...(time !== undefined ? { hora: time } : {}) });

@@ -33,7 +33,12 @@ export function rankings(notas) {
  * então o mtime só pode fazer o grupo parecer mais recente do que é, nunca mais velho.
  */
 export function itensBacklog(notas, tocado, mtime) {
-  return notas.filter((n) => ESTADOS_VIVOS.has(n.estado)).map((n) => ({
+  return notas.filter((n) => ESTADOS_VIVOS.has(n.estado)).map((n) => itemDaNota(n, tocado, mtime));
+}
+
+/** Uma nota de grupo como item do backlog (sem olhar o estado dela). */
+export function itemDaNota(n, tocado, mtime) {
+  return {
     id: n.id,
     titulo: n.arquivo,
     categoria: campo(n, "categoria") || null,
@@ -43,7 +48,7 @@ export function itensBacklog(notas, tocado, mtime) {
     prioridade: inteiro(campo(n, "prioridade"), PRIORIDADE_PADRAO),
     notas: notasDoGrupo(n),
     tocadoEm: new Date(tocado[n.id] ?? mtime(n)).toISOString(),
-  }));
+  };
 }
 
 const comId = (c) => (typeof c.id === "string" && /^[\w-]{1,40}$/.test(c.id) ? { id: c.id } : null);

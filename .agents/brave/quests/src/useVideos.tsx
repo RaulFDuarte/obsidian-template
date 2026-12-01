@@ -1,13 +1,14 @@
 /**
- * Assistir mais tarde: a few videos of YouTube's Watch Later (picked by
- * watchLater.ts) and, on top with a border of their own, the newest video
- * of each followed channel (config `canais`, read by the service from the
- * channel's public feed). R removes from Watch Later, or dismisses a
- * followed video for good; P skips it for this view.
+ * Assistir mais tarde: at most 6 videos. A few of YouTube's Watch Later
+ * (picked by watchLater.ts) and, on top with a border of their own, the
+ * newest video of each followed channel (config `canais`, read by the
+ * service from the channel's public feed), each one in place of a common
+ * video. R removes from Watch Later, or dismisses a followed video for
+ * good; A skips it for this view (the same key that postpones a mission).
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { pickVideos, type Video } from './watchLater.ts';
+import { makeRoomForFollowed, MAX_VIDEOS, pickVideos, type Video } from './watchLater.ts';
 import { dismissFollowed, fetchWatchLater, refreshWatchLater, removeVideo } from './flowBrave.ts';
 import { WatchLaterColumn } from './components/WatchLaterColumn.tsx';
 import type { HomeCommand, Legend, SectionModel } from './sections.ts';
@@ -16,7 +17,7 @@ const LEGEND: Legend = [
   [['↑', '↓'], 'escolher'],
   [['Enter'], 'assistir'],
   [['R'], 'remover'],
-  [['P'], 'pular'],
+  [['A'], 'pular'],
   [['U'], 'atualizar'],
 ];
 
@@ -50,7 +51,7 @@ export function useVideos({ enabled, today, turn, onNotice }: VideosOptions) {
         setWarning(result.error);
         setVideos(result.videos);
         setSkipped(new Set());
-        setShown(pickVideos(result.videos, today, turn).map((video) => video.id));
+        setShown(makeRoomForFollowed(pickVideos(result.videos, today, turn), result.followed.length).map((video) => video.id));
         return;
       }
       await new Promise((resolve) => setTimeout(resolve, 3000));
@@ -64,7 +65,7 @@ export function useVideos({ enabled, today, turn, onNotice }: VideosOptions) {
 
   const list = Array.isArray(videos) ? videos : [];
   const byId = new Map([...list, ...followed].map((video) => [video.id, video]));
-  const visibleFollowed = followed.filter((video) => !skipped.has(video.id));
+  const visibleFollowed = followed.filter((video) => !skipped.has(video.id)).slice(0, MAX_VIDEOS);
   const display = [...visibleFollowed.map((video) => video.id), ...shown];
 
   const finish = (id: string, removed: boolean) => {
@@ -77,7 +78,9 @@ export function useVideos({ enabled, today, turn, onNotice }: VideosOptions) {
       const remaining = removed ? list.filter((video) => video.id !== id) : list;
       if (removed) setVideos(remaining);
       const rest = shown.filter((other) => other !== id);
-      setShown(rest.length > 0 ? rest : pickVideos(remaining.filter((video) => !nowSkipped.has(video.id)), today, turn).map((video) => video.id));
+      const followedLeft = followed.filter((video) => !nowSkipped.has(video.id)).length;
+      const next = makeRoomForFollowed(pickVideos(remaining.filter((video) => !nowSkipped.has(video.id)), today, turn), followedLeft);
+      setShown(rest.length > 0 ? rest : next.map((video) => video.id));
     }
     setSelected((current) => Math.min(current, Math.max(0, display.length - 2)));
   };
@@ -108,7 +111,7 @@ export function useVideos({ enabled, today, turn, onNotice }: VideosOptions) {
     if (id === undefined) return false;
     if (cmd === 'open') open(id);
     else if (cmd === 'remove') remove(id);
-    else if (cmd === 'skip') finish(id, false);
+    else if (cmd === 'postpone') finish(id, false);
     else return false;
     return true;
   };

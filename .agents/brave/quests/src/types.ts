@@ -77,8 +77,11 @@ export interface Block {
   id: BlockId;
   label: string;
 
-  /** Scheduled start time, "HH:mm" 24h local time. */
+  /** Scheduled start time, "HH:mm" 24h local time (today's, when it was postponed). */
   scheduledStart: string;
+
+  /** The note's time, when the block was postponed today (A in Hoje). */
+  originalStart?: string;
 
   variants: BlockVariant[];
 

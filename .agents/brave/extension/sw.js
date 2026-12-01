@@ -30,6 +30,8 @@ function conectar() {
     if (m.tipo === "pedirEstado") return agendar(0);
     if (m.tipo === "focar") return responder(m, focar(m));
     if (m.tipo === "focarGrupo") return responder(m, focarGrupo(m));
+    if (m.tipo === "adotar") return responder(m, adotar(m));
+    if (m.tipo === "soltarMissao") return responder(m, soltarMissao(m));
     if (m.tipo === "brainfm") return responder(m, tocarBrainfm());
     if (m.tipo === "brainfmPausar") return responder(m, pausarBrainfm());
     if (m.tipo === "foco") return mostrarFoco(m.foco);
@@ -179,6 +181,55 @@ async function focarGrupo({ groupId }) {
   if (!primeira) return { ok: false, motivo: "o grupo não está aberto" };
   await irPara(primeira, null);
   return { ok: true };
+}
+
+// Quests > abrir uma missão: a aba de onde ela foi aberta (a nova aba, já em modo D) vira a primeira do
+// grupo, como a página da missão. `grupo`: {id} (aberto), {titulo, esperar} (fechado, o serviço acabou de
+// abri-lo pelo botão do Brave) ou {titulo, cor} (não existe: nasce desta aba). Entra no grupo antes de
+// navegar: até virar a página da missão, a nova aba não é gerenciada e o ciclo não a vê pela metade.
+async function adotar({ tabId, url, grupo }) {
+  const aba = await chrome.tabs.get(tabId).catch(() => null);
+  if (!aba) return { ok: false, motivo: "a aba da missão fechou" };
+  let gid = grupo.id ?? null;
+  for (let i = 0; gid == null && grupo.esperar && i < 40; i++) {
+    gid = (await chrome.tabGroups.query({ title: grupo.titulo }))[0]?.id ?? null;
+    if (gid == null) await dormir(250);
+  }
+  if (gid == null && grupo.esperar) return { ok: false, motivo: "o grupo não abriu" };
+  const novo = gid == null;
+  if (novo) {
+    gid = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId: aba.windowId } });
+    await chrome.tabGroups.update(gid, { title: grupo.titulo, ...(grupo.cor ? { color: grupo.cor } : {}) });
+  } else {
+    // Grupo fechado com a página da missão dentro: ela volta junto, e esta aba toma o lugar dela.
+    const velhas = (await chrome.tabs.query({ groupId: gid })).filter((t) => t.id !== tabId && (t.url === url || t.pendingUrl === url));
+    if (velhas.length) await chrome.tabs.remove(velhas.map((t) => t.id));
+    await chrome.tabs.group({ tabIds: [tabId], groupId: gid });
+    const [primeira] = (await chrome.tabs.query({ groupId: gid })).sort((a, b) => a.index - b.index);
+    if (primeira.id !== tabId) await chrome.tabs.move(tabId, { index: primeira.index });
+    if ((await chrome.tabs.get(tabId)).groupId !== gid) await chrome.tabs.group({ tabIds: [tabId], groupId: gid });
+  }
+  if ((aba.pendingUrl || aba.url) !== url) await chrome.tabs.update(tabId, { url });
+  const atual = await chrome.tabs.get(tabId);
+  await irPara(atual, null);
+  return { ok: true, groupId: gid };
+}
+
+// Quests > encerrar: a página da missão sai do grupo e volta a ser uma nova aba comum, para o grupo fechar
+// sem ela. Se ela é a única aba, sair desfaz o grupo: só com `desfazer` (o serviço sabe se a nota guarda algo);
+// sem, nada muda ("sozinha") e o grupo fecha com ela dentro.
+async function soltarMissao({ groupId, url, desfazer }) {
+  const membros = await chrome.tabs.query({ groupId }).catch(() => []);
+  const missao = membros.filter((t) => t.url === url || t.pendingUrl === url);
+  const outras = membros.length - missao.length;
+  if (!missao.length) return { ok: true, resultado: "sem-aba" };
+  if (!outras && !desfazer) return { ok: true, resultado: "sozinha" };
+  for (const t of missao) {
+    await chrome.tabs.update(t.id, { url: "chrome://newtab/" })
+      .catch(() => chrome.tabs.update(t.id, { url: chrome.runtime.getURL("quests/index.html") }));
+  }
+  await chrome.tabs.ungroup(missao.map((t) => t.id));
+  return { ok: true, resultado: outras ? "solta" : "desfeito" };
 }
 
 // Quests > "Abrir agora": dá play no brain.fm. A aba fica fixada (fora da sincronização) e é reaproveitada.

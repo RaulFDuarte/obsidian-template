@@ -1,17 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mesclar, nomeArquivo, planejar } from "../modelo.mjs";
-import { acrescentarCaixa, adicionarTarefas, campo, comCampos, comNotaDoGrupo, notasDoGrupo, concluirTarefa, escreverNota, lerNota, marcarEstados, moverNaTarefa, renomearNaTarefa, statusTarefa } from "../notas.mjs";
+import { acrescentarCaixa, adicionarTarefas, campo, comCampos, comNotaDoGrupo, notasDoGrupo, concluirTarefa, escreverNota, lerNota, marcarEstados, moverNaTarefa, mudarStatus, renomearNaTarefa, statusTarefa } from "../notas.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { lerConfig, lerConfigEnviada, gravarConfig, normalizar } from "../config.mjs";
+import { inicioDaSemana, lerConfig, lerConfigEnviada, gravarConfig, normalizar } from "../config.mjs";
 import { comCache, lerAcao } from "../fontes/base.mjs";
 import { criarFoco, itensBacklog, rankings } from "../fontes/backlog.mjs";
-import { criarMissoes, itensTarefas } from "../fontes/missoes.mjs";
+import { criarMissoes, itensExcluidos, itensTarefas } from "../fontes/missoes.mjs";
 import { criarAgenda, horaDoTitulo, itensAgenda } from "../fontes/agenda.mjs";
-import { buscarNewsletter } from "../fontes/dodia.mjs";
 import { lerFeed } from "../fontes/rss.mjs";
+import { buscarCidades, buscarPrevisao, criarTempo } from "../fontes/tempo.mjs";
+import http from "node:http";
 import { gerenciada } from "../modelo.mjs";
 import { criarRotina, lerRotinas, linhasHistorico, marcarNaRotina, ultimasVezes, zerarRotina } from "../fontes/rotina.mjs";
 import { criarYoutube } from "../fontes/youtube.mjs";
@@ -214,7 +215,13 @@ test("ação: cada fonte valida as próprias, só formatos válidos passam", () 
   const foco = criarFoco({ encerrar: eco, irAoGrupo: eco });
   const youtube = criarYoutube({ cache: null, conectado: () => false, desatualizada: () => null });
   const ler = (fonte, c) => lerAcao(fonte, c)?.parametros ?? null;
-  assert.deepEqual(ler(backlog, { acao: "abrir", id: "x" }), { id: "x" });
+  assert.deepEqual(ler(backlog, { acao: "abrir", id: "x" }), { id: "x", aba: null });
+  assert.deepEqual(ler(backlog, { acao: "abrir", id: "x", aba: 42 }), { id: "x", aba: 42 });
+  assert.equal(ler(backlog, { acao: "abrir", id: "x", aba: "42" }), null);
+  assert.equal(ler(backlog, { acao: "abrir", id: "x", aba: -1 }), null);
+  assert.deepEqual(ler(backlog, { acao: "concluir", id: "x" }), { id: "x" });
+  assert.deepEqual(ler(backlog, { acao: "manter", id: "x" }), { id: "x" });
+  assert.equal(ler(backlog, { acao: "manter", id: "t-abc123" }), null); // só grupos são excluídos
   assert.deepEqual(ler(backlog, { acao: "adiar", id: "x", revisar: "2026-12-02", adiamentos: 1 }), { id: "x", revisar: "2026-12-02", adiamentos: 1 });
   assert.equal(ler(backlog, { acao: "adiar", id: "x", revisar: "2026-12-02\nestado: apagado", adiamentos: 1 }), null);
   assert.equal(ler(backlog, { acao: "adiar", id: "x", revisar: "2026-12-02", adiamentos: 0 }), null);
@@ -358,7 +365,7 @@ test("rotina: virada do dia grava o histórico, zera a nota e só uma vez", () =
 
 const s = (id, ativa, largura) => ({ id, ativa, largura });
 test("config: seções conhecidas uma vez, as novas entram ativas no fim, nomes antigos valem, listas validadas", () => {
-  const vazia = { apps: [], canais: [], feeds: [] };
+  const vazia = { favoritosNoTopo: 10, cidade: null, canais: [], feeds: [], leiturasFixas: ["wikipedia", "leetcode"], semanaGrade: false };
   assert.deepEqual(normalizar(), { secoes: [s("hoje", true, 3), s("missoes", true, 4), s("youtube", true, 3), s("dodia", true, 2)], ...vazia });
   assert.deepEqual(normalizar({
     secoes: [{ id: "youtube", ativa: false }, { id: "x" }, { id: "youtube" }, { id: "backlog", largura: 6 }, { id: "rotina", largura: 40 }],
@@ -366,10 +373,29 @@ test("config: seções conhecidas uma vez, as novas entram ativas no fim, nomes 
     canais: [{ url: "https://www.youtube.com/@x" }, { url: "ftp://y" }],
   }), {
     secoes: [s("youtube", false, 3), s("missoes", true, 6), s("hoje", true, 3), s("dodia", true, 2)],
-    apps: [{ nome: "A", url: "https://a.b" }], canais: [{ url: "https://www.youtube.com/@x" }], feeds: [],
+    favoritosNoTopo: 10, cidade: null,
+    apps: [{ nome: "A", url: "https://a.b" }], canais: [{ url: "https://www.youtube.com/@x" }], feeds: [], leiturasFixas: ["wikipedia", "leetcode"], semanaGrade: false,
   });
-  const ok = { secoes: [s("missoes", true, 4), s("hoje", false, 3), s("youtube", true, 3), s("dodia", true, 2)], apps: [], canais: [], feeds: [{ nome: "Q", url: "https://q.org/feed" }] };
+  const ok = { secoes: [s("missoes", true, 4), s("hoje", false, 3), s("youtube", true, 3), s("dodia", true, 2)], favoritosNoTopo: 10, cidade: null, canais: [], feeds: [{ nome: "Q", url: "https://q.org/feed" }], leiturasFixas: ["hn"], semanaGrade: false };
   assert.deepEqual(lerConfigEnviada(ok), ok);
+  // a grade da semana: booleano; sem a chave (página antiga), lista por dia
+  assert.deepEqual(lerConfigEnviada({ ...ok, semanaGrade: true }), { ...ok, semanaGrade: true });
+  assert.deepEqual(lerConfigEnviada({ ...ok, semanaGrade: undefined }), ok);
+  assert.equal(lerConfigEnviada({ ...ok, semanaGrade: "sim" }), null);
+  // apps migrados (vazios ou ausentes): a chave some; ainda por migrar, continua
+  assert.deepEqual(lerConfigEnviada({ ...ok, apps: [] }), ok);
+  assert.deepEqual(lerConfigEnviada({ ...ok, apps: [{ nome: "A", url: "https://a.b" }] }), { ...ok, apps: [{ nome: "A", url: "https://a.b" }] });
+  const sa = { nome: "Santo André", regiao: "São Paulo, Brasil", lat: -23.66, lon: -46.53 };
+  assert.deepEqual(lerConfigEnviada({ ...ok, favoritosNoTopo: 20, cidade: sa }), { ...ok, favoritosNoTopo: 20, cidade: sa });
+  assert.equal(lerConfigEnviada({ ...ok, favoritosNoTopo: 9 }), null);
+  assert.equal(lerConfigEnviada({ ...ok, favoritosNoTopo: 21 }), null);
+  assert.equal(lerConfigEnviada({ ...ok, favoritosNoTopo: undefined }), null);
+  assert.equal(lerConfigEnviada({ ...ok, cidade: { ...sa, lat: 91 } }), null);
+  assert.equal(lerConfigEnviada({ ...ok, cidade: { ...sa, nome: "" } }), null);
+  assert.equal(lerConfigEnviada({ ...ok, cidade: undefined }), null);
+  assert.deepEqual(normalizar({ favoritosNoTopo: 50, cidade: { nome: "X", lat: "a", lon: 0 } }).favoritosNoTopo, 10);
+  assert.equal(normalizar({ cidade: { nome: "X", lat: "a", lon: 0 } }).cidade, null);
+  assert.deepEqual(normalizar({ favoritosNoTopo: 15, cidade: { nome: " X ", lat: 1, lon: 2 } }), { ...normalizar(), favoritosNoTopo: 15, cidade: { nome: "X", regiao: "", lat: 1, lon: 2 } });
   assert.equal(lerConfigEnviada({ ...ok, secoes: ok.secoes.slice(1) }), null);
   assert.equal(lerConfigEnviada({ ...ok, secoes: [...ok.secoes.slice(1), ok.secoes[1]] }), null);
   assert.equal(lerConfigEnviada({ ...ok, apps: [{ nome: "x", url: "file:///etc/passwd" }] }), null);
@@ -386,6 +412,9 @@ test("config: gravar preserva as outras chaves e recusa arquivo ilegível", () =
   gravarConfig(f, cfg);
   assert.deepEqual(JSON.parse(fs.readFileSync(f, "utf8")), { weekStart: "mon", brave: cfg });
   assert.deepEqual(lerConfig(f), cfg);
+  assert.equal(inicioDaSemana(f), 1);
+  fs.writeFileSync(f, JSON.stringify({ weekStart: "locale" }));
+  assert.equal(inicioDaSemana(f), null);
   fs.writeFileSync(f, "{ quebrado");
   assert.throws(() => gravarConfig(f, cfg));
   assert.equal(fs.readFileSync(f, "utf8"), "{ quebrado");
@@ -499,12 +528,204 @@ test("rss: RSS e Atom, com entidades e CDATA", async () => {
   const rss = "<rss><channel><title>News</title><item><title><![CDATA[A &amp; B]]></title><link>https://n.org/1</link><description>&lt;p&gt;Oi&lt;/p&gt;</description></item></channel></rss>";
   assert.deepEqual(lerFeed(rss).map((i) => [i.titulo, i.url, i.resumo]), [["A & B", "https://n.org/1", "Oi"]]);
   const atom = '<feed><title>Canal</title><entry><yt:videoId>abc123def</yt:videoId><title>Vídeo</title><link rel="alternate" href="https://www.youtube.com/watch?v=abc123def"/><author><name>Canal</name></author><published>2026-11-27T08:00:00+00:00</published></entry></feed>';
-  assert.deepEqual(lerFeed(atom)[0], { titulo: "Vídeo", url: "https://www.youtube.com/watch?v=abc123def", resumo: "", data: "2026-11-27T08:00:00+00:00", videoId: "abc123def", thumb: null, canal: "Canal" });
-  assert.equal(await buscarNewsletter([], "2026-11-30"), null);
+  assert.deepEqual(lerFeed(atom)[0], { titulo: "Vídeo", url: "https://www.youtube.com/watch?v=abc123def", resumo: "", data: "2026-11-27T08:00:00+00:00", imagem: null, videoId: "abc123def", thumb: null, canal: "Canal" });
 });
 
 test("página de missão é aba gerenciada; outras páginas da extensão não", () => {
   assert.ok(gerenciada(`chrome-extension://${"a".repeat(32)}/quests/index.html?missao=ab12cd34`));
   assert.ok(!gerenciada(`chrome-extension://${"a".repeat(32)}/quests/index.html`));
   assert.ok(!gerenciada("chrome://newtab/"));
+});
+
+/** Servidor local que responde como a Open-Meteo; devolve a base e os pedidos recebidos. */
+async function openMeteoFalso(responder) {
+  const pedidos = [];
+  const srv = http.createServer((req, res) => {
+    const u = new URL(req.url, "http://x");
+    pedidos.push(u);
+    const corpo = responder(u);
+    res.writeHead(corpo ? 200 : 500, { "content-type": "application/json" });
+    res.end(JSON.stringify(corpo ?? {}));
+  });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  return { base: `http://127.0.0.1:${srv.address().port}`, pedidos, fechar: () => srv.close() };
+}
+
+const previsaoFalsa = (dia) => ({
+  daily: { time: [dia], weather_code: [61], temperature_2m_max: [27.4], temperature_2m_min: [17.6] },
+  hourly: { time: Array.from({ length: 24 }, (_, h) => `${dia}T${String(h).padStart(2, "0")}:00`), precipitation_probability: Array.from({ length: 24 }, (_, h) => (h >= 12 && h < 18 ? 60 : 10)) },
+});
+
+test("tempo: previsão do dia (mín, máx, código e chuva por hora) e cidades pela geocoding", async () => {
+  const f = await openMeteoFalso((u) => (u.pathname === "/forecast" ? previsaoFalsa("2026-12-01") : { results: [
+    { name: "Santo André", admin1: "São Paulo", country: "Brasil", latitude: -23.66, longitude: -46.53 },
+    { name: "sem coordenada" },
+  ] }));
+  const p = await buscarPrevisao(`${f.base}/forecast`, -23.66, -46.53);
+  assert.deepEqual({ ...p, chuva: undefined }, { dia: "2026-12-01", codigo: 61, min: 18, max: 27, chuva: undefined });
+  assert.equal(p.chuva.length, 24);
+  assert.equal(p.chuva[13], 60);
+  assert.equal(f.pedidos[0].searchParams.get("latitude"), "-23.66");
+  assert.equal(f.pedidos[0].searchParams.get("timezone"), "auto");
+  assert.deepEqual(await buscarCidades(`${f.base}/search`, "santo andré"), [{ nome: "Santo André", regiao: "São Paulo, Brasil", lat: -23.66, lon: -46.53 }]);
+  assert.equal(f.pedidos[1].searchParams.get("name"), "santo andré");
+  assert.equal(f.pedidos[1].searchParams.get("language"), "pt");
+  f.fechar();
+});
+
+test("tempo: cidade da config vence as coordenadas, cache de 1 hora por lugar, sem lugar não busca", async () => {
+  let dia = "2026-12-01";
+  const f = await openMeteoFalso((u) => (u.pathname === "/forecast" ? previsaoFalsa(dia) : { results: [] }));
+  let cidade = null;
+  const tempo = criarTempo({ cidade: () => cidade, hoje: () => dia, urls: { previsao: `${f.base}/forecast`, geocoding: `${f.base}/search` } });
+  const q = (o) => new URLSearchParams(o);
+  assert.deepEqual(await tempo.dados(), { cidade: null, previsao: null, erro: null });
+  assert.deepEqual(await tempo.dados(q({ lat: "abc", lon: "1" })), { cidade: null, previsao: null, erro: null });
+  assert.equal(f.pedidos.length, 0);
+  const r1 = await tempo.dados(q({ lat: "-23.6", lon: "-46.5" }));
+  assert.equal(r1.cidade, null);
+  assert.equal(r1.previsao.max, 27);
+  await tempo.dados(q({ lat: "-23.6", lon: "-46.5" }));
+  assert.equal(f.pedidos.length, 1, "a segunda leitura vem do cache");
+  cidade = { nome: "Recife", regiao: "Pernambuco, Brasil", lat: -8.05, lon: -34.9 };
+  const r2 = await tempo.dados(q({ lat: "-23.6", lon: "-46.5" }));
+  assert.deepEqual(r2.cidade, { nome: "Recife", regiao: "Pernambuco, Brasil" });
+  assert.equal(f.pedidos.at(-1).searchParams.get("latitude"), "-8.05");
+  dia = "2026-12-02";
+  const r3 = await tempo.dados();
+  assert.equal(r3.previsao.dia, "2026-12-02", "dia novo busca de novo, sem esperar a hora");
+  assert.deepEqual(await tempo.dados(q({ busca: "x" })), { cidades: [] });
+  f.fechar();
+});
+
+test("tempo: falha vira erro, sem previsão", async () => {
+  const f = await openMeteoFalso(() => null);
+  const tempo = criarTempo({ cidade: () => ({ nome: "X", regiao: "", lat: 1, lon: 2 }), hoje: () => "2026-12-01", urls: { previsao: `${f.base}/forecast`, geocoding: `${f.base}/search` } });
+  const r = await tempo.dados();
+  assert.equal(r.previsao, null);
+  assert.match(r.erro, /respondeu 500/);
+  assert.match((await tempo.dados(new URLSearchParams({ busca: "x" }))).erro, /respondeu 500/);
+  f.fechar();
+});
+
+// --- Ciclo da missão: grupo excluído no Brave, reabrir e manter ------------------------------------------
+
+const MISSAO = (id) => `chrome-extension://${"a".repeat(32)}/quests/index.html?missao=${id}`;
+const excluidoBase = { arquivo: "G", titulo: "G", cor: "red", estado: "apagado", itens: i("a", "b"), groupId: 7 };
+const planoExcluido = (over) => planejar({
+  snap: { tabs: [], groups: [] }, loja: [], soltas: null, estado: { grupos: { n: excluidoBase } },
+  notas: [{ id: "n", arquivo: "G", cor: "red", estado: "apagado", itens: i("a", "b"), resto: "", extras: [] }],
+  statusTarefa: () => "/", novoId: () => "z", ...over,
+});
+
+test("grupo excluído: a nota fica como apagada, sem criar nem fechar nada", () => {
+  const r = planoExcluido();
+  assert.equal(r.comando, null);
+  assert.equal(r.grava[0].estado, "apagado");
+  assert.deepEqual(r.grava[0].itens.map((x) => x.url), ["a", "b"]);
+});
+test("grupo excluído reaberto sem a aba da missão: o ciclo recria o grupo com as abas da nota", () => {
+  const r = planoExcluido({ notas: [{ id: "n", arquivo: "G", cor: "red", estado: "", itens: i("a", "b"), resto: "", extras: [] }] });
+  assert.deepEqual(r.comando.grupos, [{ groupId: null, titulo: "G", cor: "red", itens: [{ url: "a" }, { url: "b" }] }]);
+  assert.equal(r.novoEstado.grupos.n.estado, "aberto");
+});
+test("grupo excluído reaberto pela nova aba: o grupo nasce dela e recebe as abas da nota depois dela", () => {
+  const r = planoExcluido({
+    snap: { tabs: [{ id: 5, url: MISSAO("n"), titulo: "Nova aba", grupo: 9, janela: 1, indice: 0, fixada: false }], groups: [{ id: 9, titulo: "G", cor: "red" }] },
+    notas: [{ id: "n", arquivo: "G", cor: "red", estado: "", itens: i("a", "b"), resto: "", extras: [] }],
+  });
+  assert.deepEqual(r.comando.grupos, [{ groupId: 9, titulo: "G", cor: "red", itens: [{ tabId: 5 }, { url: "a" }, { url: "b" }] }]);
+  assert.equal(r.novoEstado.grupos.n.groupId, 9);
+  assert.deepEqual(r.grava[0].itens.map((x) => x.url), [MISSAO("n"), "a", "b"]);
+  assert.deepEqual(r.novasTarefas, []);
+});
+test("nova aba adotada por um grupo aberto vira a primeira aba da nota", () => {
+  const base = { arquivo: "G", titulo: "G", cor: "red", estado: "aberto", itens: i("a"), groupId: 7 };
+  const r = planejar({
+    snap: { tabs: [{ id: 5, url: MISSAO("n"), titulo: "Nova aba", grupo: 7, janela: 1, indice: 0, fixada: false }, { id: 1, url: "a", titulo: "a", grupo: 7, janela: 1, indice: 1, fixada: false }], groups: [{ id: 7, titulo: "G", cor: "red" }] },
+    loja: [], soltas: null, estado: { grupos: { n: base } }, notas: [{ id: "n", arquivo: "G", cor: "red", estado: "aberto", itens: i("a"), resto: "", extras: [] }],
+    statusTarefa: () => " ", novoId: () => "z",
+  });
+  assert.equal(r.comando, null); // nada a mexer no navegador
+  assert.deepEqual(r.grava[0].itens.map((x) => x.url), [MISSAO("n"), "a"]);
+});
+test("Projetos: status trocado só na tarefa do grupo e só a partir do status esperado", () => {
+  const p = "- [ ] 🟢 [[P/B/G|G]] 🆔 abc123\n- [ ] [[P/B/G (2)|G (2)]]\n- [x] [[P/B/H|H]]";
+  const em = mudarStatus(p, "P/B/G", " ", "/");
+  assert.equal(em, "- [/] 🟢 [[P/B/G|G]] 🆔 abc123\n- [ ] [[P/B/G (2)|G (2)]]\n- [x] [[P/B/H|H]]");
+  assert.equal(mudarStatus(em, "P/B/G", "/", " "), p);
+  assert.equal(mudarStatus(p, "P/B/H", " ", "/"), p); // concluída não volta
+  assert.equal(statusTarefa(em, "G"), "/");
+});
+
+test("missões: grupo excluído espera a decisão no topo; mantido vira missão comum; C conclui", async () => {
+  const pasta = fs.mkdtempSync(path.join(os.tmpdir(), "flow-l2-"));
+  let projetos = "- [/] [[Prática/Tarefas/Brave/Sumiu|Sumiu]] 🆔 aaa111\n- [ ] [[Prática/Tarefas/Brave/Viva|Viva]] 🆔 bbb222\n- [ ] solta\n";
+  const notas = [
+    { ...lerNota("---\nid: s1\nestado: apagado\nexcluido: 2026-11-30 10:00\n---\n\n- [a](https://a)\n- [b](https://b)\n", "Sumiu"), id: "s1" },
+    { ...lerNota("---\nid: v1\nestado: aberto\n---\n\n- [c](https://c)\n", "Viva"), id: "v1" },
+  ];
+  const status = (arquivo) => statusTarefa(projetos, arquivo);
+  const ctx = {
+    notas: () => notas, tocados: () => ({}), mtime: () => Date.UTC(2026, 10, 1), projetos: () => projetos,
+    statusTarefa: status, estado: path.join(pasta, "missoes.json"), hoje: () => "2026-11-30",
+    async mudarProjetos(fn) { const novo = fn(projetos); if (novo === null) return false; projetos = novo; return true; },
+  };
+  const m = criarMissoes(ctx);
+  const ids = () => m.dados().itens.map((x) => [x.id, x.excluido ? x.excluido.abas : null]);
+  assert.deepEqual(ids().slice(0, 2), [["s1", 2], ["v1", null]]);
+  assert.equal(m.dados().itens[0].excluido.desde, new Date("2026-11-30T10:00").toISOString());
+  assert.deepEqual(itensExcluidos(notas, () => " ", {}, () => 0), []); // [ ] não pergunta mais nada
+
+  assert.deepEqual(await lerAcao(m, { acao: "manter", id: "s1" }).fazer({ id: "s1" }), { ok: true });
+  assert.ok(projetos.startsWith("- [ ] [[Prática/Tarefas/Brave/Sumiu|Sumiu]] 🆔 aaa111"));
+  assert.deepEqual(ids().filter(([id]) => id === "s1"), [["s1", null]]); // missão comum, sem o aviso
+  assert.equal((await m.acoes.manter.fazer({ id: "v1" })).ok, false); // grupo vivo não é excluído
+
+  projetos = projetos.replace("- [ ] [[Prática/Tarefas/Brave/Sumiu", "- [/] [[Prática/Tarefas/Brave/Sumiu");
+  assert.deepEqual(await m.acoes.concluir.fazer({ id: "s1" }), { ok: true });
+  assert.ok(projetos.startsWith("- [x] [[Prática/Tarefas/Brave/Sumiu|Sumiu]] 🆔 aaa111 ✅ 2026-11-30"));
+  assert.deepEqual(ids().map(([id]) => id).filter((id) => id === "s1"), []); // concluída: o ciclo arquiva a nota
+  fs.rmSync(pasta, { recursive: true, force: true });
+});
+
+// --- L7: adiar um bloco da rotina só hoje; abrir uma tarefa agendada como missão --------------------------
+
+test("rotina: adiar um bloco vale só hoje, no estado, e null volta ao horário da nota", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rotina-adiar-"));
+  let dia = "2026-11-30";
+  const ctx = { nota: `${dir}/Rotinas.md`, historico: `${dir}/historico.csv`, estado: `${dir}/estado.json`, hoje: () => dia, hora: () => "12:05" };
+  fs.writeFileSync(ctx.nota, ROTINAS);
+  const r = criarRotina(ctx);
+  assert.deepEqual(lerAcao(r, { acao: "adiar", bloco: "almoco", horario: "12:45" })?.parametros, { bloco: "almoco", horario: "12:45" });
+  assert.deepEqual(lerAcao(r, { acao: "adiar", bloco: "almoco", horario: null })?.parametros, { bloco: "almoco", horario: null });
+  assert.equal(lerAcao(r, { acao: "adiar", bloco: "almoco", horario: "25:00" }), null);
+  assert.equal(lerAcao(r, { acao: "adiar", bloco: "almoco" }), null);
+  assert.equal(r.acoes.adiar.fazer({ bloco: "nenhum", horario: "13:00" }).ok, false);
+  const antes = fs.readFileSync(ctx.nota, "utf8");
+  assert.deepEqual(r.acoes.adiar.fazer({ bloco: "almoco", horario: "12:45" }), { ok: true });
+  assert.equal(fs.readFileSync(ctx.nota, "utf8"), antes); // a nota não muda
+  const almoco = () => r.dados().blocos.find((b) => b.id === "almoco");
+  assert.deepEqual([almoco().horario, almoco().horarioOriginal], ["12:45", "12:00"]);
+  r.acoes.adiar.fazer({ bloco: "almoco", horario: null });
+  assert.deepEqual([almoco().horario, almoco().horarioOriginal], ["12:00", null]);
+  r.acoes.adiar.fazer({ bloco: "almoco", horario: "13:30" });
+  dia = "2026-12-01";
+  assert.deepEqual([almoco().horario, almoco().horarioOriginal], ["12:00", null]); // dia novo: o da nota
+  fs.rmSync(dir, { recursive: true });
+});
+
+test("missões: abrir uma tarefa agendada (Hoje) faz dela um grupo, como a sem data", async () => {
+  const pasta = fs.mkdtempSync(path.join(os.tmpdir(), "flow-l7-"));
+  const projetos = "- [ ] Dentista 9h ⏳ 2026-12-01 🆔 ddd111\n- [ ] [[Prática/Tarefas/Brave/G|G]] ⏳ 2026-12-01 🆔 ggg111\n";
+  const criados = [];
+  const m = criarMissoes({
+    notas: () => [], tocados: () => ({}), mtime: () => 0, projetos: () => projetos, statusTarefa: () => " ",
+    estado: path.join(pasta, "missoes.json"), hoje: () => "2026-12-01", mudarProjetos: async () => true,
+    criarGrupo: (tarefa, aba) => { criados.push([tarefa.id, tarefa.titulo, aba]); return { ok: true }; },
+  });
+  assert.deepEqual(await m.acoes.abrir.fazer({ id: "t-ddd111", aba: 3 }), { ok: true });
+  assert.deepEqual(criados, [["ddd111", "Dentista 9h", 3]]);
+  assert.equal((await m.acoes.abrir.fazer({ id: "t-ggg111", aba: 3 })).ok, false); // já é grupo: abre pelo id da nota
+  fs.rmSync(pasta, { recursive: true, force: true });
 });

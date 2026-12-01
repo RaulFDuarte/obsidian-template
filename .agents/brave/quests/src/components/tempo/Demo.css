@@ -1,0 +1,158 @@
+/* Only for the demo page (demo/tempo.html), never in the extension's build. */
+#root {
+  display: block;
+  overflow: auto;
+}
+
+.demo {
+  display: grid;
+  grid-template-columns: repeat(3, max-content);
+  align-items: start;
+  gap: 1.25rem;
+  padding: 2rem;
+}
+
+.demo > h1 {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-weight: 500;
+}
+
+.demo__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid rgb(255 255 255 / 6%);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.demo__panel h2 {
+  margin: 0;
+  font-weight: 500;
+}
+
+.demo__panel--active {
+  border-color: rgb(255 255 255 / 18%);
+}
+
+.demo__panel--active .section-label {
+  color: var(--accent-side);
+}
+
+.demo__panel--wide {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+.demo__panel--parser {
+  width: 30rem;
+}
+
+.demo__panel:not(.demo__panel--wide) .demo__legend {
+  max-width: 14rem;
+}
+
+.demo__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--ink-muted);
+}
+
+.demo__line {
+  position: relative;
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+}
+
+.demo__line input,
+.demo__mirror {
+  width: 100%;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid rgb(255 255 255 / 18%);
+  border-radius: 0.5rem;
+  font: inherit;
+  white-space: pre;
+}
+
+.demo__line input {
+  position: relative;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--ink);
+}
+
+.demo__mirror {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: rgb(0 0 0 / 30%);
+  color: var(--ink);
+}
+
+.demo__tok--date,
+.demo__tok--time {
+  color: var(--accent-main);
+  border-bottom: 1px dotted var(--accent-main);
+}
+
+.demo__tok--deadline {
+  color: var(--accent-down);
+  border-bottom: 1px dotted var(--accent-down);
+}
+
+.demo__tok--area {
+  color: var(--accent-side);
+  border-bottom: 1px dotted var(--accent-side);
+}
+
+.demo__tok--unknown {
+  color: var(--ink-muted);
+  border-bottom-style: dashed;
+}
+
+.demo__tok--quoted {
+  color: var(--ink-muted);
+}
+
+.demo__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.demo__chip {
+  padding: 0.15rem 0.5rem;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 9%);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+}
+
+.demo__chip--gold {
+  background: rgb(232 184 75 / 18%);
+  color: var(--accent-main);
+}
+
+.demo__chip--rose {
+  background: rgb(196 112 106 / 18%);
+  color: var(--accent-down);
+}
+
+.demo__chip--teal {
+  background: rgb(79 182 168 / 18%);
+  color: var(--accent-side);
+}
+
+.demo__log {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+}

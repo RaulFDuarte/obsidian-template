@@ -205,6 +205,18 @@ export function concluirTarefa(projetos, caminho, data) {
   }).join("\n");
 }
 
+/**
+ * Troca o status `de` (ex.: " ") por `para` (ex.: "/") na tarefa que aponta para `caminho` (relativo ao vault,
+ * sem `.md`). Grupo excluído no Brave vira `[/]` (espera a confirmação na nova aba); "manter" volta a `[ ]`.
+ */
+export function mudarStatus(projetos, caminho, de, para) {
+  const r = new RegExp(`\\[\\[${esc(caminho)}(?:\\.md)?(?:\\]\\]|\\|)`);
+  return projetos.split("\n").map((l) => {
+    const m = l.match(/^(\s*- \[)(.)(\].*)$/);
+    return m && m[2] === de && r.test(l) ? `${m[1]}${para}${m[3]}` : l;
+  }).join("\n");
+}
+
 /** Acrescenta avisos em "Para categorizar"; devolve null se o processar-inbox estiver rodando. */
 export function acrescentarCaixa(caixa, avisos) {
   const fase = caixa.match(/^processar-inbox:\s*(\S+)/m)?.[1] ?? "idle";

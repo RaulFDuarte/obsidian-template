@@ -1,0 +1,183 @@
+/* The analog dial. Gold is the hand being turned, teal the routine on the rim,
+   amber a collision; everything else stays in the quiet ink of the page. */
+.dial {
+  display: block;
+  overflow: visible;
+  user-select: none;
+  touch-action: none;
+  transition: opacity 150ms ease;
+}
+
+.dial--interactive {
+  cursor: grab;
+}
+
+.dial--dragging {
+  cursor: grabbing;
+}
+
+.dial--muted {
+  opacity: 0.45;
+}
+
+.dial__face {
+  fill: var(--surface-solid);
+  stroke: rgb(255 255 255 / 14%);
+  stroke-width: 1;
+}
+
+.dial__tick {
+  stroke: rgb(255 255 255 / 16%);
+  stroke-width: 1;
+  stroke-linecap: round;
+}
+
+.dial__tick--major {
+  stroke: rgb(255 255 255 / 38%);
+  stroke-width: 1.5;
+}
+
+.dial__number {
+  fill: var(--ink-muted);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 500;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.dial__number--mono {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+}
+
+.dial__arc {
+  fill: none;
+  stroke-width: 6;
+  stroke-linecap: round;
+  opacity: 0.7;
+}
+
+.dial__arc--routine {
+  stroke: var(--accent-side);
+}
+
+.dial__arc--mission,
+.dial__arc--task {
+  stroke: var(--ink-muted);
+}
+
+.dial__arc--hit {
+  stroke: var(--accent-amber, #f0a03c);
+  opacity: 1;
+}
+
+.dial__sweep {
+  fill: none;
+  stroke: var(--accent-main);
+  stroke-width: 4;
+  stroke-linecap: round;
+  opacity: 0.55;
+}
+
+.dial__sweep--lap {
+  opacity: 0.18;
+}
+
+.dial__hand line {
+  stroke-linecap: round;
+  transition: opacity 150ms ease;
+}
+
+.dial__hand--minute line {
+  stroke: var(--accent-main);
+  stroke-width: 2.5;
+}
+
+.dial__hand--hour line {
+  stroke: var(--ink);
+  stroke-width: 4.5;
+}
+
+.dial__knob {
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+
+.dial__hand--minute .dial__knob {
+  fill: var(--accent-main);
+}
+
+.dial__hand--hour .dial__knob {
+  fill: var(--ink);
+}
+
+/* The hand the keyboard turns: full strength with a knob; the other one recedes. */
+.dial__hand:not(.dial__hand--focus) line {
+  opacity: 0.5;
+}
+
+.dial__hand--focus .dial__knob {
+  opacity: 1;
+}
+
+/* Relative dial before any turn: Enter means +30, the hand waits at 00. */
+.dial__hand--idle line {
+  opacity: 0.6;
+}
+
+.dial__hand--idle .dial__knob {
+  opacity: 0.6;
+}
+
+.dial__pivot {
+  fill: var(--ink);
+}
+
+.dial__plate {
+  fill: var(--surface-solid);
+  fill-opacity: 0.94;
+  stroke: rgb(255 255 255 / 8%);
+}
+
+.dial__big {
+  fill: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 17px;
+  font-weight: 500;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.dial__big--long {
+  font-size: 13.5px;
+}
+
+.dial__big--hint {
+  fill: var(--ink-muted);
+}
+
+.dial__part--focus {
+  fill: var(--accent-main);
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+}
+
+.dial__small {
+  fill: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.12em;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.dial__collision {
+  fill: var(--accent-amber, #f0a03c);
+  font-family: var(--font-mono);
+  font-size: 7.5px;
+  text-anchor: middle;
+  dominant-baseline: central;
+}

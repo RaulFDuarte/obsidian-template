@@ -29,6 +29,8 @@
   --accent-down: #c4706a;
   /* Followed channels and the expanded read of the day: apart from Watch Later and the routine. */
   --accent-follow: #d77be0;
+  /* Something waiting for a decision (an excluded group, a collision on the dial). */
+  --accent-amber: #f0a03c;
   /* Keyboard selection on the home screen: brighter than any accent, so it never
      reads as a category or state colour. */
   --selection: #edebfa;

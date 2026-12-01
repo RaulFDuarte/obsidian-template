@@ -108,3 +108,137 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* Keyboard selection on the top bar (↑ from the start of a section). */
+.top-bar__app--selected .top-bar__tile {
+  background: rgb(255 255 255 / 24%);
+  box-shadow: 0 0 0 2px var(--selection);
+}
+
+/* Drag to reorder: a bar on the side the favorite lands. */
+.top-bar__app--drop .top-bar__tile {
+  box-shadow: -4px 0 0 0 var(--selection);
+}
+
+.top-bar__app[draggable='true'] {
+  cursor: pointer;
+}
+
+.top-bar__weather {
+  position: relative;
+  align-self: flex-start;
+  margin-top: 0.2rem;
+  padding: 0.1rem 0.15rem;
+  border: none;
+  border-radius: 0.35rem;
+  background: none;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.top-bar__weather:hover,
+.top-bar__weather--selected {
+  background: rgb(255 255 255 / 10%);
+}
+
+.top-bar__weather--selected {
+  box-shadow: 0 0 0 2px var(--selection);
+}
+
+/* Where the weather is for: on hover or keyboard selection only. */
+.top-bar__place {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 0.35rem);
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.35rem;
+  background: var(--surface-solid);
+  border: 1px solid rgb(255 255 255 / 15%);
+  color: var(--ink-muted);
+  font-size: 0.68rem;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.top-bar__weather:hover .top-bar__place,
+.top-bar__weather--selected .top-bar__place {
+  opacity: 1;
+}
+
+.top-bar__more-wrap {
+  position: relative;
+}
+
+.top-bar__more {
+  border: none;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+
+.top-bar__more .top-bar__tile {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+}
+
+.top-bar__list-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+}
+
+.top-bar__list {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  top: calc(100% + 0.5rem);
+  width: 16rem;
+  max-height: 60vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.5rem;
+  border-radius: 0.8rem;
+  background: var(--surface-raised);
+  border: 1px solid rgb(255 255 255 / 10%);
+  box-shadow: 0 1.5rem 3rem rgb(0 0 0 / 45%);
+}
+
+.top-bar__app--row {
+  width: auto;
+  flex-direction: row;
+  gap: 0.7rem;
+  padding: 0.3rem 0.4rem;
+}
+
+.top-bar__app--row .top-bar__tile {
+  width: 2rem;
+  height: 2rem;
+  flex: none;
+}
+
+.top-bar__app--row .top-bar__icon {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+
+.top-bar__app--row .top-bar__name {
+  font-size: 0.8rem;
+}
+
+.top-bar__app--row.top-bar__app--selected,
+.top-bar__app--row:hover {
+  background: rgb(255 255 255 / 8%);
+}
+
+.top-bar__app--row.top-bar__app--selected .top-bar__tile {
+  box-shadow: none;
+}

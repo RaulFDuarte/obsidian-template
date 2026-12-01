@@ -11,7 +11,9 @@ import { lerLoja } from "../loja.mjs";
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url)), RAIZ = path.resolve(AQUI, "..");
 const BASE = fs.mkdtempSync(`${os.homedir()}/snap/brave/current/flowe2e-`);
-const PORTA = 47399, CDP = 9344, WEB = 47400;
+// FLOW_BRAVE_E2E_PORTAS desloca as portas, para dois e2e rodarem ao mesmo tempo (worktrees diferentes).
+const DESLOCA = Number(process.env.FLOW_BRAVE_E2E_PORTAS ?? 0);
+const PORTA = 47399 + DESLOCA, CDP = 9344 + DESLOCA, WEB = 47400 + DESLOCA;
 const EXT = `${BASE}/ext`, PROF = `${BASE}/prof`, VAULT = `${BASE}/vault`;
 fs.cpSync(`${RAIZ}/extension`, EXT, { recursive: true });
 // Porta de teste no service worker e no Quests compilado; brain.fm e YouTube falsos no servidor local abaixo.
@@ -57,14 +59,29 @@ const web = http.createServer(async (q, r) => {
     r.writeHead(200, { "content-type": "text/html" });
     return r.end(`<title>brain.fm</title><script>setTimeout(()=>{const b=document.createElement("button");b.setAttribute("aria-label","Play");b.textContent="▶";b.onclick=()=>{const t=b.getAttribute("aria-label")==="Play";b.setAttribute("aria-label",t?"Pause":"Play");document.title=t?"tocando":"pausado"};document.body.append(b)},1500)</script>`);
   }
-  // Leituras do dia: a Wikipedia em português não tem artigo destacado (como a de verdade), a inglesa tem.
-  if (q.url.startsWith("/wiki/")) {
+  // Leituras do dia: o "Artigo em destaque" da página principal (API de parse), com imagem.
+  if (q.url === "/wiki") {
     r.writeHead(200, { "content-type": "application/json" });
-    return r.end(JSON.stringify(q.url.startsWith("/wiki/pt/") ? {} : { tfa: { titles: { normalized: "Ponte de Königsberg" }, extract: "Problema de 1736 sobre atravessar as sete pontes da cidade uma vez só. Euler provou que era impossível e fundou a teoria dos grafos.", content_urls: { desktop: { page: U("artigo") } } } }));
+    const artigo = '<a href="/artigo" title="Pontes de Königsberg">';
+    return r.end(JSON.stringify({ parse: { text: `<div class="main-page-block-heading">Artigo em destaque</div><div class="main-page-block-contents"><figure><img src="/yt/thumb/3.svg" data-file-width="320"></figure><p>As <b>${artigo}sete pontes de Königsberg</a></b> são um problema de 1736 sobre atravessar a cidade cruzando cada ponte uma vez só.</p><p>Euler provou que era impossível e fundou a teoria dos grafos. <i>(<b>${artigo}Artigo completo...</a></b>)</i></p><div class="tfa-recent">Destacados recentemente</div></div>` } }));
+  }
+  // Open-Meteo: previsão de hoje com chuva de 60% o dia todo, e uma cidade na busca.
+  if (q.url.startsWith("/openmeteo/forecast")) {
+    const dia = new Date().toLocaleDateString("sv-SE");
+    r.writeHead(200, { "content-type": "application/json" });
+    return r.end(JSON.stringify({ daily: { time: [dia], weather_code: [2], temperature_2m_max: [27.2], temperature_2m_min: [18.4] }, hourly: { time: Array.from({ length: 24 }, (_, h) => `${dia}T${String(h).padStart(2, "0")}:00`), precipitation_probability: Array(24).fill(60) } }));
+  }
+  if (q.url.startsWith("/openmeteo/search")) {
+    r.writeHead(200, { "content-type": "application/json" });
+    return r.end(JSON.stringify({ results: [{ name: "Santo André", admin1: "São Paulo", country: "Brasil", latitude: -23.66, longitude: -46.53 }] }));
   }
   if (q.url === "/leetcode") {
     r.writeHead(200, { "content-type": "application/json" });
-    return r.end(JSON.stringify({ data: { activeDailyCodingChallengeQuestion: { link: "/problems/merge-intervals/", question: { title: "Merge Intervals", difficulty: "Medium", acRate: 49.6, topicTags: [{ name: "Array" }, { name: "Sorting" }] } } } }));
+    return r.end(JSON.stringify({ data: { activeDailyCodingChallengeQuestion: { link: "/problems/merge-intervals/", question: { title: "Merge Intervals", difficulty: "Medium", acRate: 49.6, topicTags: [{ name: "Array" }, { name: "Sorting" }], content: '<p>Given an array of <code>intervals</code>, merge all overlapping intervals.</p><p><strong class="example">Example 1:</strong></p><pre>x</pre>' } } } }));
+  }
+  if (q.url.startsWith("/hn")) {
+    r.writeHead(200, { "content-type": "application/json" });
+    return r.end(JSON.stringify({ hits: [{ objectID: "42", title: "Show HN: um grafo por dia", url: U("hn-post"), points: 512, num_comments: 87 }] }));
   }
   if (q.url === "/feed.xml") {
     r.writeHead(200, { "content-type": "application/rss+xml" });
@@ -92,12 +109,17 @@ const web = http.createServer(async (q, r) => {
   r.end(`<title>pg ${q.url}</title>`);
 }).listen(WEB, "127.0.0.1");
 
+const pg2Videos = (p) => p.ev(`document.querySelectorAll(".watch-later__video").length`);
+
 let srv = null;
 function ligarServico() {
   srv = spawn("node", [`${RAIZ}/servico.mjs`], {
     env: {
       ...process.env, FLOW_BRAVE_VAULT: VAULT, FLOW_BRAVE_PORTA: PORTA, FLOW_BRAVE_PERFIL: `${PROF}/Default`, XDG_STATE_HOME: `${BASE}/state`,
-      FLOW_BRAVE_WIKIPEDIA: U("wiki/{idioma}/{data}"), FLOW_BRAVE_LEETCODE: U("leetcode"),
+      // Leituras do dia: as embutidas que não têm rota aqui respondem uma página qualquer e saem do grupo.
+      FLOW_BRAVE_WIKIPEDIA: U("wiki"), FLOW_BRAVE_LEETCODE: U("leetcode"), FLOW_BRAVE_HN: U("hn?desde={desde}"),
+      ...Object.fromEntries(["APOD", "INOVACAO", "FAPESP", "PRAGMATIC", "DOTNET", "QUANTA"].map((id) => [`FLOW_BRAVE_${id}`, U(`sem-feed/${id}`)])),
+      FLOW_BRAVE_OPENMETEO: U("openmeteo/forecast"), FLOW_BRAVE_GEOCODING: U("openmeteo/search"),
     },
     stdio: ["ignore", fs.openSync(`${BASE}/srv.log`, "a"), fs.openSync(`${BASE}/srv.log`, "a")],
   });
@@ -171,8 +193,8 @@ async function abrirPagina(url) {
     // Tecla de verdade (CDP Input), com Shift/Alt quando pedido.
     tecla: async (key, { shift = false, alt = false } = {}) => {
       const letra = key.length === 1 && key !== " ";
-      const vk = letra ? key.toUpperCase().charCodeAt(0) : { " ": 32, Enter: 13, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, Escape: 27 }[key];
-      const code = letra ? `Key${key.toUpperCase()}` : key === " " ? "Space" : key;
+      const vk = letra ? key.toUpperCase().charCodeAt(0) : { " ": 32, Enter: 13, Tab: 9, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, Escape: 27 }[key];
+      const code = /^\d$/.test(key) ? `Digit${key}` : letra ? `Key${key.toUpperCase()}` : key === " " ? "Space" : key;
       const modifiers = (alt ? 1 : 0) | (shift ? 8 : 0);
       for (const type of ["keyDown", "keyUp"]) await cdp("Input.dispatchKeyEvent", { type, key, code, modifiers, windowsVirtualKeyCode: vk, ...(type === "keyDown" && !alt ? (letra ? { text: key } : key === "Enter" ? { text: "\r" } : {}) : {}) });
     },
@@ -223,7 +245,8 @@ async function abaCom(titulo) {
   for (let i = 0; i < 8; i++) {
     const pg = await novaAba();
     await espera(`nova aba ${i} carrega as missões`, async () => (await pg.cards())?.length > 0 || (await pg.ev(`!!document.querySelector(".backlog--empty")`)), 15000);
-    if ((await pg.cards()).some((c) => c.t === titulo)) return pg;
+    if ((await pg.cards())?.some((c) => c.t === titulo)) return pg;
+    if (!(await pg.cards())?.length) console.log(`      a aba mostra: ${JSON.stringify((await pg.ev("document.body.innerText"))?.slice(0, 300))}`);
     await pg.fechar();
   }
   return null;
@@ -306,11 +329,13 @@ try {
   await espera("7 cards em Missões", async () => (await pg.cards()).length === 7);
   await espera("sem Rotinas.md, Hoje diz como começar", async () => (await pg.texto(".today"))?.includes("Crie Prática/Rotinas.md"));
   const linhasHoje = () => pg.ev(`[...document.querySelectorAll(".today__row")].map(r=>r.querySelector(".today__title").textContent)`);
-  await espera("Hoje tem a agenda do Projetos, com a hora do texto", async () => { const l = await linhasHoje(); return l?.length === 2 && l[0] === "Dentista 9h" && l.includes("existente"); });
-  await espera("Do dia: artigo da Wikipedia (da inglesa, a portuguesa não tem) e desafio do LeetCode", async () => /Ponte de Königsberg/.test(await pg.texto(".daily")) && /Merge Intervals/.test(await pg.texto(".daily")) && !(await pg.ev(`!!document.querySelector(".daily__read--newsletter")`)));
+  await espera("Hoje tem a agenda do Projetos, com a hora do texto", async () => { const l = await linhasHoje(); return l?.length === 2 && l.includes("Dentista 9h") && l.includes("existente"); }); // a ordem depende da hora: sem horário, "existente" fica no agora
+  await espera("Do dia: artigo em destaque da pt.wikipedia e desafio do LeetCode", async () => /Pontes de Königsberg/.test(await pg.texto(".daily")) && /Merge Intervals/.test(await pg.texto(".daily")) && !(await pg.ev(`!!document.querySelector(".daily__read--newsletter")`)));
   if ((await pg.ev(`document.querySelectorAll(".daily__read--expanded").length`)) === 1) console.log("ok   uma leitura do dia expandida, as outras recolhidas"); else { falhas++; console.log("FALHA leituras expandidas"); }
-  const larguras = await pg.ev(`[...document.querySelectorAll(".mosaic__cell")].map(c=>c.dataset.section+":"+c.style.gridColumn)`);
-  if (igual(larguras, ["hoje:span 3", "missoes:span 4", "youtube:span 3", "dodia:span 2"])) console.log("ok   mosaico de 12 colunas com as larguras padrão"); else { falhas++; console.log(`FALHA mosaico: ${JSON.stringify(larguras)}`); }
+  // Hoje abre no dia (a vista fica guardada por aba nova): D garante.
+  await pg.tecla("d");
+  const larguras = await pg.ev(`[...document.querySelectorAll(".mosaic__cell")].map(c=>c.dataset.section+":"+c.dataset.width)`);
+  if (igual(larguras, ["hoje:3", "missoes:4", "youtube:3", "dodia:2"])) console.log("ok   mosaico com as larguras padrão"); else { falhas++; console.log(`FALHA mosaico: ${JSON.stringify(larguras)}`); }
   await pg.foto("01-mosaico");
   fs.writeFileSync(ROTINAS, TEXTO_ROTINAS);
   const pgT = await novaAba();
@@ -334,7 +359,7 @@ try {
   const card = (await pg.cards()).find((c) => c.t === "Estudar grafos");
   if (/ESTUDOS|Estudos/.test(card.meta) && /mexido hoje|parado/.test(card.meta) && !/\d+ abas?/.test(card.meta)) console.log(`ok   card com categoria e tempo parado (${card.meta})`); else { falhas++; console.log(`FALHA card: ${JSON.stringify(card)}`); }
   await irPara(pg, "missoes");
-  if ((await pg.texto(".home__keys"))?.includes("comparar") && (await pg.texto(".home__keys"))?.includes("agendar")) console.log("ok   legenda de teclas visível"); else { falhas++; console.log("FALHA legenda"); }
+  if ((await pg.texto(".home__keys"))?.includes("comparar") && (await pg.texto(".home__keys"))?.includes("levar ao calendário")) console.log("ok   legenda de teclas visível"); else { falhas++; console.log("FALHA legenda"); }
 
   // Box de comparação, só teclado: nada é gravado antes de confirmar; Enter confirma e grava Elo de todos os pares
   const [A, B, C] = PARA_COMPARAR;
@@ -427,7 +452,7 @@ try {
 
   // Config: validação no serviço, gravação preservando o resto do arquivo, seção desligada para de responder.
   const sec = (id, ativa, largura) => ({ id, ativa, largura });
-  const todas = { secoes: [sec("hoje", true, 3), sec("missoes", true, 4), sec("youtube", true, 3), sec("dodia", true, 2)], apps: [], canais: [], feeds: [] };
+  const todas = { secoes: [sec("hoje", true, 3), sec("missoes", true, 4), sec("youtube", true, 3), sec("dodia", true, 2)], favoritosNoTopo: 10, cidade: null, canais: [], feeds: [], leiturasFixas: ["wikipedia", "leetcode"], semanaGrade: false };
   const semYoutube = { ...todas, secoes: todas.secoes.map((x) => (x.id === "youtube" ? { ...x, ativa: false } : x)) };
   if ((await servico("/config", { ...semYoutube, secoes: semYoutube.secoes.slice(1) })).status === 400) console.log("ok   config incompleta é recusada"); else { falhas++; console.log("FALHA config incompleta aceita"); }
   await servico("/config", semYoutube);
@@ -438,7 +463,7 @@ try {
   await espera("sem a seção do YouTube, o mosaico fica sem a coluna", () => pgC.ev(`document.querySelectorAll(".backlog__card").length > 0 && !document.querySelector(".watch-later") && !document.querySelector('[data-section="youtube"]')`), 15000);
   await pgC.foto("12-config-sem-youtube");
 
-  // Config pela página, só teclado: vírgula abre; Espaço liga/desliga; Enter abre as opções (largura); um app novo.
+  // Config pela página, só teclado: vírgula abre; Espaço liga/desliga; Enter abre as opções (largura); topo e canais.
   const brave = () => JSON.parse(fs.readFileSync(CONFIG, "utf8")).brave;
   await pgC.tecla(",");
   await espera("vírgula abre a config, com a legenda", async () => /liga\/desliga.*ordem.*opções/.test((await pgC.texto(".config__keys")) ?? ""));
@@ -453,17 +478,43 @@ try {
   await espera("→ alarga Hoje para 4 colunas", () => brave().secoes.find((x) => x.id === "hoje").largura === 4);
   await pgC.tecla("Escape");
   for (let i = 0; i < 4; i++) await pgC.tecla("ArrowDown");
+  await espera("depois das seções, Favoritos no topo", async () => /quantos/.test(await pgC.texto(".config__keys")));
+  await pgC.tecla("ArrowRight");
+  await espera("→ mostra 11 favoritos no topo", () => brave().favoritosNoTopo === 11);
+  await pgC.tecla("ArrowDown"); await pgC.tecla("Enter");
+  await espera("Enter na cidade abre a busca", () => pgC.ev(`document.activeElement?.closest(".config__form") !== null`));
+  await pgC.digitar("Santo");
+  await espera("a busca acha a cidade", async () => /Santo André/.test((await pgC.texto(".config__form")) ?? ""));
   await pgC.tecla("Enter");
-  await espera("Enter em 'Adicionar app' abre o formulário", () => pgC.ev(`document.activeElement?.closest(".config__form") !== null`));
-  await pgC.digitar("Agenda"); await pgC.tecla("Tab"); await pgC.digitar(U("agenda")); await pgC.tecla("Enter");
-  await espera("o app entra na config", () => igual(brave().apps, [{ nome: "Agenda", url: U("agenda") }]));
+  await espera("Enter grava a cidade", () => brave().cidade?.nome === "Santo André" && brave().cidade.lat === -23.66);
+  await pgC.tecla("ArrowDown"); await pgC.tecla("Enter");
+  await espera("Enter em 'Adicionar canal' (na tela principal) abre o formulário", () => pgC.ev(`document.activeElement?.closest(".config__form") !== null`));
+  await pgC.digitar(U("yt/feeds/videos.xml?channel_id=UCteste")); await pgC.tecla("Enter");
+  await espera("o canal entra na config", () => igual(brave().canais, [{ url: U("yt/feeds/videos.xml?channel_id=UCteste") }]));
   await pgC.foto("16-config");
   await pgC.tecla("Escape");
   await espera("Esc fecha a config", () => pgC.ev(`!document.querySelector(".config")`));
-  await espera("o app aparece no topo com a tecla 1, e a largura nova no mosaico", () => pgC.ev(`document.querySelectorAll(".top-bar__app").length === 1 && document.querySelector(".top-bar__key").textContent === "1" && document.querySelector('[data-section="hoje"]').style.gridColumn === "span 4"`));
-  await pgC.tecla("1");
-  await espera("1 abre o app", async () => (await pgC.ev("location.href")) === U("agenda"));
+  await espera("o tempo da cidade aparece abaixo da data", async () => /⛅ 18–27° · 🌧 60%/.test((await pgC.texto(".top-bar__weather")) ?? "") && /Santo André/.test(await pgC.texto(".top-bar__place")));
+  await espera("e a largura nova no mosaico", () => pgC.ev(`document.querySelector('[data-section="hoje"]').dataset.width === "4"`));
   await pgC.fechar();
+
+  // Favoritos: os apps antigos da config migram uma vez para a barra de favoritos (sem duplicar URL), e a chave sai.
+  await ev(`chrome.bookmarks.create({ parentId: "1", title: "Já na barra", url: ${JSON.stringify(U("ja"))} })`);
+  await servico("/config", { ...todas, apps: [{ nome: "Agenda", url: U("agenda") }, { nome: "Repetido", url: U("ja") }] });
+  const pgTopo = await novaAba();
+  await espera("os apps migram para a barra de favoritos, sem duplicar", async () => igual(await ev(`chrome.bookmarks.getChildren("1").then((c) => c.map((b) => b.title))`), ["Já na barra", "Agenda"]), 15000);
+  await espera("e a chave apps sai da config", () => !("apps" in brave()));
+  await espera("os favoritos aparecem no topo com as teclas 1 e 2", () => pgTopo.ev(`[...document.querySelectorAll(".top-bar__apps > .top-bar__app .top-bar__key")].map((k) => k.textContent).join() === "1,2"`));
+  await pgTopo.tecla("ArrowUp"); await pgTopo.tecla("ArrowUp");
+  await espera("↑ no início da seção leva ao topo", () => pgTopo.ev(`!!document.querySelector(".top-bar__app--selected") && /mover/.test(document.querySelector(".home__keys").textContent)`));
+  await pgTopo.tecla("ArrowRight", { shift: true });
+  await espera("Shift+→ move o favorito na própria barra", async () => igual(await ev(`chrome.bookmarks.getChildren("1").then((c) => c.map((b) => b.title))`), ["Agenda", "Já na barra"]));
+  await pgTopo.foto("17-topo-favoritos");
+  await pgTopo.tecla("ArrowDown");
+  await espera("↓ volta à seção", () => pgTopo.ev(`!document.querySelector(".top-bar__app--selected")`));
+  await pgTopo.tecla("1");
+  await espera("1 abre o primeiro favorito", async () => (await pgTopo.ev("location.href")) === U("agenda"));
+  await pgTopo.fechar();
   await servico("/config", todas);
 
   // Adiar pelo teclado: o de prioridade alta (topo do backlog, acima de 1500) adia 2 dias em vez de 3
@@ -476,7 +527,7 @@ try {
   await estavel("nota adiada estável, sem laço com o serviço", () => nota("Pesquisa") === adiada, 6000);
   if ((await noGrupo("Pesquisa"))?.length > 0) console.log("ok   adiar não mexe nas abas"); else { falhas++; console.log("FALHA adiar mexeu nas abas"); }
 
-  // Coluna do YouTube pelo teclado: → troca de seção, R remove só aquele vídeo, P pula, Enter assiste
+  // Coluna do YouTube pelo teclado: → troca de seção, R remove só aquele vídeo, A pula, Enter assiste
   await irPara(pg, "missoes");
   await pg.tecla("ArrowRight");
   await espera("→ ativa a coluna de vídeos", async () => (await pg.videos()).some((v) => v.sel) && (await pg.texto(".home__keys")).includes("remover"));
@@ -487,22 +538,29 @@ try {
   await espera("R pede ao YouTube a remoção só daquele vídeo", () => removidosYt.length === 1 && JSON.stringify(removidosYt[0].actions) === JSON.stringify([{ action: "ACTION_REMOVE_VIDEO_BY_VIDEO_ID", removedVideoId: alvoVideo.replace("Vídeo ", "") }]) && removidosYt[0].playlistId === "WL");
   await espera("e o vídeo sai da coluna", async () => !(await pg.videos()).some((v) => v.t === alvoVideo) && (await pg.videos()).length === 5);
   await espera("removido registrado em YouTube WL.md", () => fs.readFileSync(`${VAULT}/Prática/Tarefas/YouTube WL.md`, "utf8").includes(alvoVideo));
-  await pg.tecla("p");
-  await espera("P pula o vídeo", async () => (await pg.videos()).length === 4);
+  await pg.tecla("a");
+  await espera("A pula o vídeo", async () => (await pg.videos()).length === 4);
   await pg.tecla("Enter");
   await espera("Enter abre o vídeo nesta aba", async () => (await pg.ev("location.href"))?.includes("/yt/watch?v="));
   await pg.fechar();
 
-  // Canal seguido (borda própria, no topo da coluna) e newsletter no Do dia; Do dia estreito expande com blur.
-  await servico("/config", { ...todas, canais: [{ url: U("yt/feeds/videos.xml?channel_id=UCteste") }], feeds: [{ nome: "Boletim", url: U("feed.xml") }] });
+  // Canal seguido (borda própria, no topo, no lugar de um vídeo comum) e um feed extra fixo no Do dia; Do dia
+  // estreito expande com blur, com a imagem no topo.
+  await servico("/config", { ...todas, canais: [{ url: U("yt/feeds/videos.xml?channel_id=UCteste") }], feeds: [{ nome: "Boletim", url: U("feed.xml") }], leiturasFixas: ["wikipedia", "leetcode", U("feed.xml")] });
   const pgS = await novaAba();
   await espera("o vídeo novo do canal seguido abre a coluna, marcado", () => pgS.ev(`document.querySelector(".watch-later__video")?.classList.contains("watch-later__video--followed") && /seguido/.test(document.querySelector(".watch-later__video").textContent)`), 20000);
-  await espera("e a newsletter entra no Do dia", async () => /Kummer|primo/.test(await pgS.texto(".daily")), 20000);
+  if ((await pg2Videos(pgS)) === 6) console.log("ok   o seguido entra no lugar de um vídeo comum: a coluna fica em 6"); else { falhas++; console.log(`FALHA coluna com ${await pg2Videos(pgS)} vídeos`); }
+  await espera("o feed fixo entra no Do dia, com as fixas e o HN em rodízio", async () => /Kummer|primo/.test(await pgS.texto(".daily")) && (await pgS.ev(`document.querySelectorAll(".daily__read").length`)) === 4, 20000);
   const expandidaAqui = await pgS.ev(`document.querySelector(".daily__read--expanded .daily__label").textContent`);
   await pgS.foto("13-mosaico-completo");
   await irPara(pgS, "dodia");
   await espera("Do dia (largura 2) se expande sobre os vizinhos, com o resto em blur", () => pgS.ev(`!!document.querySelector(".mosaic__expanded .daily") && !!document.querySelector(".home__veil")`));
+  for (let i = 0; i < 4 && !(await pgS.ev(`/Königsberg/.test(document.querySelector(".daily__read--expanded")?.textContent ?? "")`)); i++) await pgS.tecla("ArrowUp"); // a Wikipedia é a primeira
+  await espera("a Wikipedia expandida mostra a imagem no topo e o resumo inteiro", () => pgS.ev(`!!document.querySelector(".daily__read--expanded .daily__image") && /teoria dos grafos/.test(document.querySelector(".daily__read--expanded .daily__summary").textContent)`));
   await pgS.foto("14-do-dia-expandido");
+  // O painel expandido fica acima do véu, opaco: no centro dele, o que se vê é ele (não a coluna de vídeos).
+  const painel = await pgS.ev(`(()=>{const p=document.querySelector(".mosaic__expanded");const r=p.getBoundingClientRect();const fundo=getComputedStyle(p).backgroundColor;const noMeio=[[.5,.5],[.1,.3],[.9,.8]].every(([x,y])=>p.contains(document.elementFromPoint(r.left+r.width*x,r.top+r.height*y)));return {fundo,noMeio}})()`);
+  if (painel.noMeio && /^rgb\(/.test(painel.fundo)) console.log(`ok   Do dia expandido acima do véu e opaco (${painel.fundo})`); else { falhas++; console.log(`FALHA painel expandido: ${JSON.stringify(painel)}`); }
   await pgS.tecla("Escape");
   await espera("Esc recolhe", () => pgS.ev(`!document.querySelector(".mosaic__expanded") && !document.querySelector(".home__veil")`));
   await irPara(pgS, "youtube");
@@ -512,6 +570,30 @@ try {
   await espera("a próxima nova aba expande a próxima leitura do dia", async () => { const l = await pgS2.ev(`document.querySelector(".daily__read--expanded .daily__label")?.textContent ?? null`); return l && l !== expandidaAqui; }, 15000);
   if (!(await pgS2.ev(`!!document.querySelector(".watch-later__video--followed")`))) console.log("ok   e o dispensado não volta"); else { falhas++; console.log("FALHA vídeo dispensado voltou"); }
   await pgS2.fechar(); await pgS.fechar();
+
+  // Mosaico sem o limite de 12 colunas: a soma passa de 12 e a linha rola para o lado, só o necessário
+  // para a seção ativa ficar inteira à vista (a primeira continua encostada na borda).
+  await servico("/config", { ...todas, secoes: [sec("hoje", true, 3), sec("missoes", true, 6), sec("youtube", true, 5), sec("dodia", true, 4)] });
+  const pgR = await novaAba();
+  await pgR.cdp("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
+  await espera("a nova aba larga carrega", async () => (await pgR.cards())?.length > 0, 15000);
+  await pgR.tecla("d");
+  const rola = () => pgR.ev(`(()=>{const m=document.querySelector(".mosaic");const v=m.getBoundingClientRect();const a=document.querySelector(".mosaic__cell--active").getBoundingClientRect();return {sobra:m.scrollWidth-m.clientWidth,esq:m.scrollLeft,inteira:a.left>=v.left-1&&a.right<=v.right+1,doc:document.scrollingElement.scrollWidth<=innerWidth}})()`);
+  const r0 = await rola();
+  if (r0.sobra > 0 && r0.esq === 0 && r0.doc) console.log(`ok   soma acima de 12: a linha rola (${r0.sobra}px a mais) e a página não`); else { falhas++; console.log(`FALHA mosaico largo: ${JSON.stringify(r0)}`); }
+  await irPara(pgR, "youtube");
+  await espera("→ numa seção que já cabe não rola nada", async () => { const x = await rola(); return x.inteira && x.esq === 0; });
+  await irPara(pgR, "dodia");
+  await espera("e a última encosta na borda direita", async () => { const x = await rola(); return x.inteira && Math.abs(x.esq - x.sobra) <= 1; });
+  await pgR.foto("21-mosaico-rolando");
+  await irPara(pgR, "hoje");
+  await espera("← volta ao começo", async () => (await rola()).esq === 0);
+  await pgR.tecla("w");
+  await espera("W abre a semana, mais larga que o dia", () => pgR.ev(`!!document.querySelector(".week") && document.querySelector('[data-section="hoje"]').dataset.width === "8"`));
+  await pgR.foto("22-semana-no-mosaico");
+  await pgR.tecla("d");
+  await pgR.fechar();
+  await servico("/config", todas);
   await servico("/config", todas);
   editar("Pesquisa", (t) => semCampos(t, "revisar", "adiamentos", "prioridade"));
 
@@ -521,7 +603,9 @@ try {
   if (await selecionar(pg, "Estudar grafos")) {
     await pg.tecla("Enter");
     await espera("Enter entra no modo foco com timer", () => pg.ev(`document.querySelector(".quest-screen__title")?.textContent==="Estudar grafos" && /^\\d+:\\d\\d$/.test(document.querySelector(".quest-screen__timer")?.textContent??"")`), 10000);
-    await espera("e vai até a aba do grupo", async () => { const e = await estado(); const g = e.grupos.find((x) => x.t === "Estudar grafos"); return g && e.tabs.find((t) => t.a && t.g === g.id); }, 15000);
+    // A própria nova aba entra no grupo, em primeiro, como a página da missão: nenhuma aba extra.
+    await espera("e a própria aba entra no grupo, em primeiro, sem aba extra", async () => { const e = await estado(); const g = e.grupos.find((x) => x.t === "Estudar grafos"); const doGrupo = g && e.tabs.filter((t) => t.g === g.id); return doGrupo?.length === 3 && doGrupo[0].a && doGrupo[0].u.includes("quests/index.html?missao="); }, 15000);
+    await espera("e ela continua no modo foco depois de virar a página da missão", () => pg.ev(`location.search.startsWith("?missao=") && document.querySelector(".quest-screen__title")?.textContent==="Estudar grafos"`), 10000);
     await espera("brain.fm aberto fixado e tocando", () => ev(`chrome.tabs.query({}).then(ts=>ts.some(t=>t.url.includes("/brainfm/")&&t.pinned&&t.title==="tocando"))`), 20000);
     await espera("badge com os minutos do foco", async () => (await badge()) === "0m", 10000);
     const outra = await novaAba();
@@ -531,6 +615,8 @@ try {
     await outra.fechar();
   } else { falhas++; console.log("FALHA card Estudar grafos não apareceu"); }
   await pg.fechar();
+  // Fechar a página da missão a tira do grupo e da nota: espera o ciclo antes de medir a nota.
+  await espera("fechar a página da missão a tira do grupo e da nota", async () => (await noGrupo("Estudar grafos"))?.length === 2 && !nota("Estudar grafos")?.includes("?missao="), 15000);
 
   // Popup (Alt+Q abre o mesmo endereço): nota com Enter, Alt+E encerra (pausa brain.fm, fecha o grupo salvo)
   const pop = await abrirPagina(`${ORIGEM_EXT}/quests/index.html?popup`);
@@ -555,16 +641,42 @@ try {
   await selecionar(pg, "Estudar grafos");
   await pg.tecla("n");
   await espera("N mostra as notas do card", () => pg.ev(`getComputedStyle(document.querySelector(".backlog__card--notes-open .backlog__notes")).display!=="none" && document.querySelector(".backlog__card--notes-open").textContent.includes("Revisar Dijkstra")`));
-  await pg.foto("05-notas-no-card");
+  await espera("com o campo de nota nova já em foco", () => pg.ev(`document.activeElement === document.querySelector(".backlog__card--notes-open .note-input__field")`));
+  await pg.digitar("ver heap de Fibonacci");
   await pg.tecla("Enter");
-  await espera("Enter reabre o grupo fechado em foco", async () => (await noGrupo("Estudar grafos"))?.length === 2, 40000);
+  await espera("Enter grava a nota nova no grupo fechado e ela aparece no card", async () => /## Notas\n.*Revisar Dijkstra.*\n- \d{4}-\d{2}-\d{2} \d{2}:\d{2} ver heap de Fibonacci/.test(nota("Estudar grafos") ?? "") && (await pg.texto(".backlog__card--notes-open .backlog__notes"))?.includes("ver heap"));
+  await pg.foto("05-notas-no-card");
+  await pg.tecla("Escape");
+  await espera("Esc fecha as notas", () => pg.ev(`!document.querySelector(".backlog__card--notes-open") && document.activeElement === document.body`));
+  await pg.tecla("Enter");
+  await espera("Enter reabre o grupo fechado com esta aba em primeiro", async () => { const g = await noGrupo("Estudar grafos"); return g?.length === 3 && g[0].includes("?missao="); }, 40000);
   await espera("e o brain.fm volta a tocar", async () => (await brainfm()) === "tocando", 20000);
   await sleep(8000); // o ciclo precisa ver o grupo aberto antes do fechamento à mão
   execFileSync("python3", ["-W", "ignore", `${RAIZ}/interface.py`, "fechar", "Estudar grafos"], { env: { ...process.env, FLOW_BRAVE_PERFIL: `${PROF}/Default` }, timeout: 90000 });
   await espera("fechar o grupo à mão encerra o foco", async () => (await focoAtual()) === null, 90000);
   await espera("e pausa o brain.fm", async () => (await brainfm()) === "pausado", 15000);
-  await espera("e a nova aba sai do foco", () => pg.ev(`!document.querySelector(".quest-screen")`), 10000);
+  // A aba da missão fecha junto com o grupo (fechar é só adiar); uma nova aba já não está em foco.
+  await pg.fechar().catch(() => {});
+  pg = await novaAba();
+  await espera("e a nova aba sai do foco", async () => (await pg.cards())?.length > 0 && (await pg.ev(`!document.querySelector(".quest-screen")`)), 15000);
   await pg.fechar();
+
+  // Tarefa sem grupo: a nova aba vira o grupo (sem aba extra); E com o grupo só nela desfaz tudo
+  const LINHA_TAREFA = "- [ ] Ler sobre tries #estudo ➕ 2026-11-20";
+  fs.writeFileSync(PROJ, `${fs.readFileSync(PROJ, "utf8").replace(/\n*$/, "\n")}${LINHA_TAREFA}\n`);
+  pg = await abaCom("Ler sobre tries #estudo");
+  if (pg && (await selecionar(pg, "Ler sobre tries #estudo"))) {
+    const abasAntes = (await estado()).tabs.length;
+    await pg.tecla("Enter");
+    await espera("Enter numa tarefa: a própria aba vira o grupo, sozinha", async () => { const g = await noGrupo("Ler sobre tries -estudo"); return g?.length === 1 && g[0].includes("?missao="); }, 20000);
+    await espera("e fica no modo foco", () => pg.ev(`document.querySelector(".quest-screen__title")?.textContent?.startsWith("Ler sobre tries")`), 10000);
+    await estavel("sem aba extra", async () => (await estado()).tabs.length === abasAntes && (await noGrupo("Ler sobre tries -estudo"))?.length === 1, 5000);
+    if (/^tarefa: "Ler sobre tries #estudo ➕ 2026-11-20"$/m.test(nota("Ler sobre tries -estudo") ?? "")) console.log("ok   a nota guarda a tarefa de antes"); else { falhas++; console.log(`FALHA nota da tarefa: ${nota("Ler sobre tries -estudo")}`); }
+    await pg.tecla("e");
+    await espera("E com o grupo só nesta aba: o grupo some e a aba volta ao mosaico", async () => (await noGrupo("Ler sobre tries -estudo")) === null && (await pg.ev(`!document.querySelector(".quest-screen") && !location.search.includes("missao")`)), 20000);
+    await espera("a nota é apagada e a linha volta a ser a tarefa, com 🆔", () => nota("Ler sobre tries -estudo") === null && /^- \[ \] Ler sobre tries #estudo ➕ 2026-11-20 🆔 \w+$/m.test(fs.readFileSync(PROJ, "utf8")), 15000);
+    await pg.fechar();
+  } else { falhas++; console.log("FALHA card da tarefa não apareceu"); await pg?.fechar(); }
 
   // Redirecionamento: sem laço
   editar("Pesquisa", (t) => t + `- ${U("redir")}\n`);
@@ -595,8 +707,17 @@ try {
   await espera("nota vazia não gera aviso falso", () => !fs.readFileSync(CAIXA, "utf8").includes('"Vazia" não existe mais'));
   await ev(`chrome.tabs.query({}).then(ts=>chrome.tabs.remove(ts.find(t=>t.url===${JSON.stringify(U("st"))}).id))`);
   const ARQ = `${VAULT}/Arquivo/Brave/Sem traco.md`;
-  await espera("fechar todas as abas arquiva a nota", () => fs.existsSync(ARQ) && nota("Sem traco") === null);
+  // Grupo excluído: a tarefa vira [/] e espera a decisão na nova aba; C conclui e arquiva.
+  await espera("fechar todas as abas deixa a tarefa em [/] e a nota no lugar", () => /- \[\/\] \[\[Prática\/Tarefas\/Brave\/Sem traco\|/.test(fs.readFileSync(PROJ, "utf8")) && /estado: apagado/.test(nota("Sem traco") ?? ""));
+  pg = await novaAba();
+  await espera("o card âmbar pergunta se concluiu, no topo de Missões", async () => /GRUPO EXCLUÍDO · CONCLUIU\?/.test((await pg.texto(".backlog__deleted")) ?? "") && /Sem traco/.test(await pg.texto(".backlog__deleted")) && /1 aba salva na nota/.test(await pg.texto(".backlog__deleted")), 15000);
+  await irPara(pg, "missoes"); // só depois de a página montar as seções
+  await espera("com a legenda dele", async () => /concluir.*reabrir agora.*manter missão/.test(await pg.texto(".home__keys")));
+  await pg.foto("06-grupo-excluido", ".backlog");
+  await pg.tecla("c");
+  await espera("C arquiva a nota", () => fs.existsSync(ARQ) && nota("Sem traco") === null);
   await espera("e conclui a tarefa", () => fs.readFileSync(PROJ, "utf8").includes("- [x] [[Arquivo/Brave/Sem traco|"));
+  await pg.fechar();
   fs.writeFileSync(PROJ, fs.readFileSync(PROJ, "utf8").replace("- [x] [[Arquivo/Brave/Sem traco|", "- [ ] [[Arquivo/Brave/Sem traco|"));
   await espera("reabrir a tarefa recria o grupo arquivado", async () => (await noGrupo("Sem traco"))?.includes(U("st")));
   editar("Sem traco", (t) => `${t}- ${U("volta")}\n`);
@@ -757,21 +878,51 @@ try {
     await pgF.tecla("Enter");
     await espera("Enter abre o grupo fechado", async () => !!(await noGrupo("Concluir novo")), 40000);
     await espera("e foca a aba dele", async () => { const e = await estado(); const g = e.grupos.find((x) => x.t === "Concluir novo"); return g && e.tabs.find((t) => t.a && t.g === g.id); }, 20000);
+    // A aba recarrega como a página da missão: espera o botão antes de clicar, e o foco acabar.
+    await espera("o foco mostra o botão de encerrar", () => pgF.ev(`[...document.querySelectorAll("button")].some(b=>b.textContent==="Encerrar foco")`), 15000);
     await pgF.ev(`[...document.querySelectorAll("button")].find(b=>b.textContent==="Encerrar foco")?.click()`);
+    await espera("Encerrar foco encerra", async () => (await focoAtual()) === null, 15000);
     await pgF.fechar();
   } else { falhas++; console.log("FALHA rotação não mostrou o grupo fechado"); }
 
-  // Tarefa sem data em Missões: D agenda (⏳ no Projetos, vai para Hoje, C conclui); Enter vira grupo com foco.
+  // Tarefa sem data em Missões: Shift+→ leva ao calendário (fantasma; ⏳ no Projetos, vai para Hoje, C conclui);
+  // Enter vira grupo com foco.
   fs.appendFileSync(PROJ, "- [ ] Trocar filtro do ar ➕ 2026-10-01\n- [ ] Agendar isto ➕ 2026-10-02\n");
   const pgM = await abaCom("Agendar isto");
   if (pgM && (await selecionar(pgM, "Agendar isto"))) {
     if ((await pgM.cards()).find((c) => c.t === "Agendar isto")?.meta.includes("sem grupo")) console.log("ok   tarefa sem data aparece como missão sem grupo"); else { falhas++; console.log("FALHA tarefa sem data em Missões"); }
-    await pgM.tecla("d");
-    await espera("D abre o seletor de dia (hoje + 6), com a legenda", async () => (await pgM.ev(`document.querySelectorAll(".backlog__day").length`)) === 7 && /dia.*agendar.*cancelar/.test(await pgM.texto(".home__keys")));
-    await pgM.foto("17-agendar");
-    await pgM.tecla("ArrowRight"); await pgM.tecla("ArrowLeft"); await pgM.tecla("Enter");
+    await pgM.tecla("w");
+    await selecionar(pgM, "Agendar isto");
+    await pgM.tecla("ArrowRight", { shift: true });
+    await espera("Shift+→ leva um fantasma ao calendário (semana), com o card esmaecido e as teclas locais", async () => (await pgM.ev(`!!document.querySelector(".week .cal-item--ghost") && !!document.querySelector(".backlog__card--placing") && document.querySelector(".mosaic__cell--active")?.dataset.section === "hoje"`)) && /posição.*Tab.*gravar.*cancelar/.test(await pgM.texto(".home__keys")));
+    await pgM.tecla("ArrowRight");
+    await espera("→ leva o fantasma ao dia seguinte", () => pgM.ev(`document.querySelector(".cal-item--ghost")?.closest(".week__day")?.querySelector(".week__head")?.textContent.includes("${Number(hojeMais(1).slice(8))}")`));
+    await pgM.foto("18-fantasma-semana");
+    await pgM.tecla("Tab");
+    await espera("Tab troca para prazo", async () => (await pgM.texto(".calendar__ghost-hint"))?.includes("📅 prazo"));
+    await pgM.tecla("Tab"); await pgM.tecla("ArrowLeft");
+    await pgM.tecla("Enter");
     await espera("Enter grava ⏳ hoje na tarefa, com 🆔", () => new RegExp(`- \\[ \\] Agendar isto ➕ 2026-10-02 🆔 \\w{6} ⏳ ${HOJE}`).test(fs.readFileSync(PROJ, "utf8")));
-    await espera("e a missão sai da lista e entra em Hoje", async () => !(await pgM.cards()).some((c) => c.t === "Agendar isto") && (await pgM.texto(".today"))?.includes("Agendar isto"));
+    const idAgendada = fs.readFileSync(PROJ, "utf8").match(/Agendar isto ➕ 2026-10-02 🆔 (\w{6})/)?.[1];
+    await espera("e a ordem do dia, no arquivo do calendário do Painel", () => { try { return JSON.parse(fs.readFileSync(`${VAULT}/Prática/.ordem-do-dia.json`, "utf8"))[HOJE]?.includes(idAgendada); } catch { return false; } });
+    await espera("e a missão sai da lista e entra na semana, hoje", async () => !(await pgM.cards()).some((c) => c.t === "Agendar isto") && (await pgM.ev(`document.querySelector(".week__day--today")?.textContent.includes("Agendar isto")`)));
+    // O mês: grade com o número da semana; Enter num dia abre a semana dele.
+    fs.appendFileSync(PROJ, `- [ ] Revisar orçamento ⏳ ${hojeMais(2)}\n- [ ] Matrícula 📅 ${hojeMais(3)}\n- [ ] Ligar para o banco 14h ⏳ ${hojeMais(2)}\n`);
+    await pgM.tecla("m");
+    await espera("M mostra o mês, com o hoje destacado e os chips de cada dia", () => pgM.ev(`!!document.querySelector(".month__day--today") && document.querySelectorAll(".month__row").length >= 5 && /\\d+/.test(document.querySelector(".month__week:not([aria-hidden])")?.textContent ?? "")`));
+    await pgM.ev(`location.reload()`);
+    await espera("o mês recarrega com as tarefas novas (⏳ e 📅)", () => pgM.ev(`/Revisar orçamento/.test(document.querySelector(".month")?.textContent ?? "") && /Matrícula/.test(document.querySelector(".month").textContent)`), 15000);
+    await pgM.foto("19-mes");
+    await irPara(pgM, "hoje");
+    await pgM.tecla("Enter");
+    await espera("Enter no dia do mês abre a semana dele", () => pgM.ev(`!!document.querySelector(".week") && /Revisar orçamento|Agendar isto/.test(document.querySelector(".week").textContent)`));
+    await pgM.foto("20-semana");
+    await pgM.tecla("ArrowUp");
+    await espera("↑ no primeiro item seleciona o título HOJE", () => pgM.ev(`!!document.querySelector(".mosaic__cell--titled .calendar__header")`));
+    await pgM.tecla("ArrowRight", { shift: true });
+    await espera("Shift+→ no título troca a vista (semana → mês)", () => pgM.ev(`!!document.querySelector(".month")`));
+    await pgM.tecla("d");
+    await espera("D volta ao dia, com a missão em Hoje", async () => (await pgM.texto(".today"))?.includes("Agendar isto"));
     await irPara(pgM, "hoje");
     for (let i = 0; i < 5 && !(await pgM.ev(`document.querySelector(".today__row--selected")?.textContent.includes("Agendar isto")`)); i++) await pgM.tecla("ArrowDown");
     await pgM.tecla("c");
@@ -790,6 +941,140 @@ try {
     await servico("/acao/foco", { acao: "encerrar" });
     await pgG.fechar();
   } else { falhas++; console.log("FALHA tarefa sem grupo não apareceu"); }
+
+  // Criar e adiar (L7): o criador (Q), A em Hoje por tipo, a variante pelo teclado e Enter numa tarefa agendada.
+  // Encerrar a missão de cima reescreve o Projetos depois; a área entra só quando essa escrita já passou.
+  await espera("encerrar devolve a linha sem grupo ao Projetos", async () => !(await noGrupo("Trocar filtro do ar")) && !fs.readFileSync(PROJ, "utf8").includes("[[Prática/Tarefas/Brave/Trocar filtro do ar"), 20000);
+  fs.appendFileSync(PROJ, "\n## 🩺 Saúde\n");
+  const pgQ = await novaAba();
+  await espera("nova aba do criador carrega", async () => (await pgQ.cards())?.length > 0, 15000);
+  await pgQ.tecla("q");
+  await espera("Q abre o criador sobre a página em blur, com a legenda dele", async () => (await pgQ.ev(`document.activeElement?.classList.contains("creator__input")`)) && /criar.*campos.*fechar/.test(await pgQ.texto(".sheet__keys")));
+  await pgQ.digitar("Ligar para o dentista amanhã 9h #saú");
+  const fichas = () => pgQ.ev(`[...document.querySelectorAll(".creator__chip")].map(c=>c.textContent.trim())`);
+  await espera("o parser destaca data, hora e área, e os chips mostram o que entendeu", async () => (await pgQ.ev(`document.querySelectorAll(".creator__token").length`)) === 3 && igual(await fichas(), ["⏳ amanhã", "◷ 09:00", "Saúde"]));
+  await pgQ.foto("20-criador");
+  await pgQ.tecla("Tab");
+  await espera("Tab entra no chip do dia, que vira a faixa de dias", () => pgQ.ev(`!!document.querySelector(".creator .day-strip") && document.querySelector(".creator__chip--on")?.textContent.includes("⏳")`));
+  await pgQ.tecla("ArrowRight");
+  await pgQ.tecla(" ");
+  await espera("→ anda um dia e Espaço troca para prazo", async () => (await fichas())[0].startsWith("📅") && !(await fichas())[0].includes("amanhã"));
+  await pgQ.foto("21-criador-dia");
+  await pgQ.tecla(" ");
+  await pgQ.tecla("Tab");
+  await espera("Tab passa à hora, no mostrador", () => pgQ.ev(`!!document.querySelector(".creator .dial")`));
+  await pgQ.tecla("ArrowRight");
+  await espera("→ gira 5 minutos", async () => (await fichas())[1] === "◷ 09:05");
+  await pgQ.foto("22-criador-hora");
+  await pgQ.tecla("Enter");
+  const linhaCriada = () => fs.readFileSync(PROJ, "utf8").split("## 🩺 Saúde")[1]?.split("\n").find((l) => l.includes("Ligar para o dentista")) ?? "";
+  await espera("Enter cria na área, com o dia e a hora escolhidos nos chips, ➕ e 🆔", () => { const l = linhaCriada(); return l.startsWith("- [ ] Ligar para o dentista 9h05") && l.includes(`⏳ ${hojeMais(2)}`) && /🆔 \w+/.test(l) && l.includes(`➕ ${HOJE}`); });
+  await espera("e o criador fecha", async () => !(await pgQ.ev(`!!document.querySelector(".creator")`)));
+  await pgQ.tecla("q");
+  await pgQ.digitar("x");
+  await pgQ.tecla("Escape");
+  await espera("Esc fecha o criador sem criar nada", async () => !(await pgQ.ev(`!!document.querySelector(".creator")`)) && !fs.readFileSync(PROJ, "utf8").includes("- [ ] x"));
+
+  // A em Hoje: a tarefa agendada abre a faixa de dias; ↓ desce à ordem no dia; Enter grava ⏳ e a ordem.
+  const linhasDeHoje = () => pgQ.ev(`[...document.querySelectorAll(".today__row")].map(r=>({t:r.querySelector(".today__title").textContent,sel:r.classList.contains("today__row--selected")}))`);
+  async function escolherEmHoje(texto) {
+    await irPara(pgQ, "hoje");
+    for (let i = 0; i < 10; i++) {
+      const l = await linhasDeHoje();
+      const alvo = l.findIndex((x) => x.t.includes(texto)), atual = l.findIndex((x) => x.sel);
+      if (alvo < 0) return false;
+      if (alvo === atual) return true;
+      await pgQ.tecla(alvo > atual ? "ArrowDown" : "ArrowUp");
+      await sleep(100);
+    }
+    return false;
+  }
+  if (await escolherEmHoje("Dentista 9h")) {
+    await pgQ.tecla("a");
+    await espera("A numa tarefa agendada abre a faixa de dias, com a legenda", async () => (await pgQ.ev(`!!document.querySelector(".sheet .day-strip")`)) && /dia.*semana.*ordem e hora/.test(await pgQ.texto(".sheet__keys")));
+    await pgQ.tecla("ArrowRight");
+    await pgQ.tecla("ArrowDown");
+    await espera("↓ desce à ordem no dia, com a rotina", () => pgQ.ev(`!!document.querySelector(".sheet .day-strip--level-1") && document.querySelector(".day-strip__item--slot")?.textContent.includes("Dentista 9h") && !!document.querySelector(".day-strip__item--routine")`));
+    await pgQ.foto("23-adiar-tarefa");
+    await pgQ.tecla("Enter");
+    await espera("Enter grava ⏳ amanhã no Projetos", () => new RegExp(`- \\[ \\] Dentista 9h .*⏳ ${hojeMais(1)}`).test(fs.readFileSync(PROJ, "utf8")));
+    const ordem = () => { try { return JSON.parse(fs.readFileSync(`${VAULT}/Prática/.ordem-do-dia.json`, "utf8")); } catch { return {}; } };
+    await espera("e a ordem do dia, como a do calendário", () => ordem()[hojeMais(1)]?.length >= 1);
+    await espera("e a tarefa sai de Hoje", async () => !(await linhasDeHoje()).some((x) => x.t.includes("Dentista 9h")));
+  } else { falhas++; console.log("FALHA Dentista não está em Hoje"); }
+
+  // A num bloco da rotina: o mostrador relativo; Enter sem girar = +30 min, só hoje.
+  if (await escolherEmHoje("Almoço")) {
+    await pgQ.tecla("a");
+    await espera("A no bloco abre o mostrador relativo", async () => (await pgQ.ev(`!!document.querySelector(".sheet .dial")`)) && /adiar.*\+30 min/.test(await pgQ.texto(".sheet__keys")));
+    await pgQ.foto("24-adiar-bloco");
+    await pgQ.tecla("Enter");
+    await espera("Enter adia o bloco só hoje, no estado da rotina", async () => { const b = (await (await servico("/secao/rotina")).json()).blocos[0]; return b.horarioOriginal === "12:00" && b.horario !== "12:00"; });
+    await espera("e Hoje mostra de quando foi adiado", async () => (await pgQ.texto(".today"))?.includes("adiado de 12:00"));
+    if (fs.readFileSync(ROTINAS, "utf8").includes("## Almoço 12:00")) console.log("ok   a nota da rotina não muda"); else { falhas++; console.log("FALHA Rotinas.md mudou"); }
+    await servico("/acao/rotina", { acao: "adiar", bloco: "almoco", horario: null });
+
+    // Variante pelo teclado.
+    await escolherEmHoje("Almoço");
+    await pgQ.tecla("v");
+    await espera("V abre \"Qual variante?\" com as variantes numeradas", () => pgQ.ev(`document.querySelectorAll(".variant-picker__option").length === 2 && document.querySelector(".variant-picker__option--selected")?.textContent.includes("Completa")`));
+    await pgQ.tecla("ArrowDown");
+    await espera("↓ escolhe a outra", () => pgQ.ev(`document.querySelector(".variant-picker__option--selected")?.textContent.includes("Almoço curto")`));
+    await pgQ.foto("25-variante");
+    await pgQ.tecla("Enter");
+    await espera("Enter troca: o cabeçalho do bloco mostra a variante e a contagem é a dela", async () => /Almoço · Almoço curto \(reunião\) \d de 1/.test(await pgQ.texto(".today")));
+    await espera("e o serviço guarda a escolha do dia", async () => (await (await servico("/secao/rotina")).json()).blocos[0].variante === "almoco-curto-reuniao");
+    await pgQ.tecla("v");
+    await pgQ.tecla("1");
+    await espera("1 volta direto à completa", async () => (await (await servico("/secao/rotina")).json()).blocos[0].variante === "completa");
+  } else { falhas++; console.log("FALHA bloco do Almoço não está em Hoje"); }
+
+  // Enter numa tarefa agendada (sem grupo): abre como missão, como em Missões.
+  if (await escolherEmHoje("existente")) {
+    await pgQ.tecla("Enter");
+    await espera("Enter numa tarefa agendada cria o grupo da missão, com a nova aba nele", async () => (await noGrupo("existente"))?.some((u) => u.includes("/quests/index.html?missao=")), 40000);
+    await espera("e mantém o ⏳ de hoje na linha do grupo", () => new RegExp(`\\[\\[Prática/Tarefas/Brave/existente\\|existente\\]\\].*⏳ ${HOJE}`).test(fs.readFileSync(PROJ, "utf8")));
+    await espera("e o foco começa nela", async () => (await focoAtual())?.titulo === "existente", 20000);
+    await servico("/acao/foco", { acao: "encerrar" });
+    await espera("encerrar desfaz a missão de uma aba só: o grupo sai do Brave", async () => !(await focoAtual()) && !(await noGrupo("existente")), 20000);
+  } else { falhas++; console.log("FALHA tarefa existente não está em Hoje"); }
+  await pgQ.fechar();
+
+  // Projetos (P), Notas (O) e paleta (/), só teclado e só pela API do serviço
+  const pgL = await novaAba();
+  await espera("nova aba pronta para os overlays", () => pgL.ev(`!!document.querySelector(".home__keys")`), 15000);
+  await pgL.cdp("Page.bringToFront"); // aba em segundo plano congela a animação de entrada
+  await pgL.tecla("p");
+  await espera("P abre Projetos com as áreas", () => pgL.ev(`document.querySelectorAll(".projects__area").length > 0`));
+  await pgL.tecla("q"); await sleep(300);
+  await pgL.digitar("Comprar pilhas amanhã"); await pgL.tecla("Enter");
+  await espera("Q cria a missão no Projetos", () => /^- \[ \] Comprar pilhas .*⏳ /m.test(fs.readFileSync(PROJ, "utf8")));
+  await espera("e ela aparece na área", () => pgL.ev(`[...document.querySelectorAll(".mission-row__line")].some(e=>e.textContent.includes("Comprar pilhas"))`));
+  await pgL.foto("20-projetos");
+  await pgL.tecla("Escape"); await pgL.tecla("Escape"); // sai da criação, depois da tela
+  await espera("Esc fecha Projetos", async () => !(await pgL.ev(`!!document.querySelector(".projects__area")`)));
+  await pgL.tecla("o");
+  await espera("O abre Notas com o cursor na busca", () => pgL.ev(`document.activeElement?.classList.contains("notes__search")`));
+  await pgL.digitar("Diario do e2e");
+  await espera("nome sem nota oferece criar", () => pgL.ev(`document.querySelector(".notes__list")?.textContent.includes("Criar nota")`));
+  await pgL.tecla("Enter");
+  await espera("Enter leva o cursor ao editor", () => pgL.ev(`!!document.activeElement?.closest(".cm-editor")`));
+  await pgL.digitar("# Diário"); await pgL.tecla("Enter"); await pgL.digitar("- [ ] regar a planta");
+  const DIARIO = `${VAULT}/Diario do e2e.md`;
+  await espera("a nota nasce no vault e salva sozinha", () => fs.existsSync(DIARIO) && fs.readFileSync(DIARIO, "utf8") === "# Diário\n- [ ] regar a planta");
+  fs.writeFileSync(DIARIO, "# Diário\n- [ ] regar a planta\n- [ ] escrito fora\n");
+  await espera("mudança feita fora aparece no editor", () => pgL.ev(`document.querySelector(".cm-content")?.textContent.includes("escrito fora")`), 15000);
+  await espera("e o preview desenha a caixa da linha fora do cursor", () => pgL.ev(`!!document.querySelector(".cm-editor .cm-lp-checkbox")`));
+  await pgL.foto("21-notas");
+  await pgL.tecla("Escape"); await pgL.tecla("Escape"); await pgL.tecla("Escape");
+  await espera("Esc fecha Notas", async () => !(await pgL.ev(`!!document.querySelector(".notes")`)));
+  await pgL.tecla("/");
+  await espera("/ abre a paleta", () => pgL.ev(`document.activeElement?.classList.contains("palette__input")`));
+  await pgL.digitar("pilhas");
+  await espera("a paleta acha a missão", () => pgL.ev(`document.querySelector(".palette__list")?.textContent.includes("Comprar pilhas")`));
+  await pgL.foto("22-paleta");
+  await pgL.tecla("Escape");
+  await pgL.fechar();
 
   // Sem a flag: nada se perde. E a extensão volta "desatualizada" (como no Brave real que não recarregou
   // a extensão depois de um deploy): a nova aba tem de dizer isso na hora, não esperar uma leitura que nunca vem.

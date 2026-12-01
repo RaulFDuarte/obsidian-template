@@ -5,11 +5,12 @@ interface NoteInputProps {
   /** Resolves true when the note was saved; the field clears only then. */
   onSave: (text: string) => Promise<boolean>;
   autoFocus?: boolean;
+  placeholder?: string;
 }
 
 /** One-line note field: Enter saves, nothing else to learn. Says "salva"
  * briefly after a save so the user knows it landed in the Obsidian note. */
-export const NoteInput = forwardRef<HTMLInputElement, NoteInputProps>(function NoteInput({ onSave, autoFocus }, ref) {
+export const NoteInput = forwardRef<HTMLInputElement, NoteInputProps>(function NoteInput({ onSave, autoFocus, placeholder }, ref) {
   const [text, setText] = useState('');
   const [status, setStatus] = useState<string>();
 
@@ -35,7 +36,7 @@ export const NoteInput = forwardRef<HTMLInputElement, NoteInputProps>(function N
           setText(event.target.value);
           setStatus(undefined);
         }}
-        placeholder="Anotar algo sobre este grupo…"
+        placeholder={placeholder ?? 'Anotar algo sobre este grupo…'}
         aria-label="Nota"
         autoFocus={autoFocus}
         maxLength={500}

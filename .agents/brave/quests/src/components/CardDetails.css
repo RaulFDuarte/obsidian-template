@@ -1,0 +1,72 @@
+/* The selected card's sub-items: the card grows in height, pushing the ones below (no blur, same width). */
+.card-details {
+  display: grid;
+  grid-template-rows: 1fr;
+  animation: card-grow 160ms ease-out;
+}
+
+.card-details > * {
+  min-height: 0;
+  overflow: hidden;
+}
+
+@keyframes card-grow {
+  from {
+    grid-template-rows: 0fr;
+  }
+}
+
+.card-details--loading {
+  height: 0.5rem;
+}
+
+.card-details__list {
+  list-style: none;
+  margin: 0;
+  padding: 0 1rem 0.75rem 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: color-mix(in srgb, var(--ink) 82%, transparent);
+}
+
+.card-details__line {
+  display: flex;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.card-details__line--done {
+  color: var(--ink-muted);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--ink-muted) 60%, transparent);
+}
+
+.card-details__mark {
+  flex: none;
+  width: 0.9rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+  text-align: center;
+}
+
+.card-details__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.card-details__more {
+  padding-left: 1.35rem;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--ink-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-details {
+    animation: none;
+  }
+}

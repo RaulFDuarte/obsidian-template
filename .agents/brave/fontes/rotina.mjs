@@ -153,8 +153,8 @@ function lerCsv(linha) {
 const ler = (f) => { try { return fs.readFileSync(f, "utf8"); } catch { return null; } };
 
 /**
- * ctx: `nota` (Rotinas.md), `historico` (CSV), `estado` (JSON local: dia, variante de cada bloco e
- * hora em que cada tarefa foi feita), `hoje()` ("AAAA-MM-DD") e `hora()` ("HH:mm").
+ * ctx: `nota` (Rotinas.md), `historico` (CSV), `estado` (JSON local: dia, variante de cada bloco, horário
+ * de cada bloco adiado hoje e hora em que cada tarefa foi feita), `hoje()` ("AAAA-MM-DD") e `hora()` ("HH:mm").
  */
 export function criarRotina(ctx) {
   const lerEstado = () => { try { return JSON.parse(fs.readFileSync(ctx.estado, "utf8")); } catch { return {}; } };
@@ -187,7 +187,7 @@ export function criarRotina(ctx) {
     virarDia();
     const texto = ler(ctx.nota);
     if (texto === null) return { existe: false, blocos: [] };
-    const { variantes = {} } = lerEstado();
+    const { variantes = {}, horarios = {} } = lerEstado();
     const ultimas = ultimasVezes(ler(ctx.historico) ?? "");
     const hoje = ctx.hoje();
     return {
@@ -195,7 +195,9 @@ export function criarRotina(ctx) {
       blocos: lerRotinas(texto).filter((b) => b.tarefas.length).map((b) => ({
         id: b.id,
         titulo: b.titulo,
-        horario: b.horario,
+        // Adiado pela nova aba (só hoje): o horário novo, e o da nota em `horarioOriginal`.
+        horario: horarios[b.id] ?? b.horario,
+        horarioOriginal: horarios[b.id] && horarios[b.id] !== b.horario ? b.horario : null,
         variante: b.variantes.some((v) => v.id === variantes[b.id]) ? variantes[b.id] : VARIANTE_COMPLETA,
         variantes: b.variantes.filter((v) => v.tarefas.length),
         tarefas: b.tarefas.map((t) => ({
@@ -233,6 +235,19 @@ export function criarRotina(ctx) {
     return { ok: true };
   }
 
+  /** Adia o bloco só hoje: o horário fica no estado (a virada do dia o esquece); null volta ao da nota. */
+  function adiar({ bloco, horario }) {
+    virarDia();
+    const b = lerRotinas(ler(ctx.nota) ?? "").find((x) => x.id === bloco);
+    if (!b) return { ok: false, motivo: "bloco não está em Prática/Rotinas.md" };
+    const estado = lerEstado();
+    const horarios = { ...estado.horarios };
+    if (horario === null || horario === b.horario) delete horarios[bloco];
+    else horarios[bloco] = horario;
+    salvarEstado({ ...estado, horarios });
+    return { ok: true };
+  }
+
   const ident = (v) => typeof v === "string" && /^[a-z0-9-]{1,60}$/.test(v);
   return {
     id: "rotina",
@@ -244,6 +259,11 @@ export function criarRotina(ctx) {
         marcar,
       ),
       variante: acao((c) => (ident(c.bloco) && ident(c.variante) ? { bloco: c.bloco, variante: c.variante } : null), variante),
+      adiar: acao(
+        (c) => (ident(c.bloco) && (c.horario === null || (typeof c.horario === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(c.horario)))
+          ? { bloco: c.bloco, horario: c.horario } : null),
+        adiar,
+      ),
     },
   };
 }

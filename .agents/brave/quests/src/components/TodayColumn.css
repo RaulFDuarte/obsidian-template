@@ -26,6 +26,7 @@
 .today__row {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   border-radius: 0.6rem;
   background: var(--surface);
@@ -114,9 +115,18 @@
   color: var(--accent-down);
 }
 
+/* Today's variant of a block, in the block's own heading. */
+.today__variant {
+  color: var(--accent-side);
+}
+
+.today__shifted {
+  color: var(--accent-main);
+}
+
 .today__done {
   position: absolute;
-  top: 50%;
+  top: 1.15rem;
   right: 0.45rem;
   transform: translateY(-50%);
   width: 1.6rem;
@@ -139,4 +149,20 @@
 .today__done:hover {
   color: var(--accent-side);
   border-color: var(--accent-side);
+}
+
+/* The selected row's sub-items take the whole width under it. */
+.today__row > .card-details {
+  flex-basis: 100%;
+}
+
+.today__row > .card-details .card-details__list {
+  padding-left: 4.5rem;
+}
+
+/* A Missões card dragged over the day: it lands today. */
+.today--drop .today__rows {
+  border-radius: 0.7rem;
+  outline: 1.5px dashed var(--accent-amber);
+  outline-offset: 4px;
 }

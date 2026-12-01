@@ -29,3 +29,25 @@ export function withActiveVariant(block: Block, variantId: string): Block {
   }
   return { ...block, activeVariantId: variantId };
 }
+
+/**
+ * "Qual variante?" by keyboard: ↑/↓ move (wrapping), 1-9 pick that one at
+ * once, Enter picks the highlighted one, Esc cancels. `count` variants.
+ */
+export function reduceVariantChoice(
+  index: number,
+  key: string,
+  count: number
+): { index: number; handled: boolean; done?: 'pick' | 'cancel' } {
+  if (key === 'ArrowDown' || key === 'ArrowUp') {
+    const step = key === 'ArrowDown' ? 1 : -1;
+    return { index: (index + step + count) % count, handled: true };
+  }
+  if (/^[1-9]$/.test(key)) {
+    const at = Number(key) - 1;
+    return at < count ? { index: at, handled: true, done: 'pick' } : { index, handled: true };
+  }
+  if (key === 'Enter') return { index, handled: true, done: 'pick' };
+  if (key === 'Escape') return { index, handled: true, done: 'cancel' };
+  return { index, handled: false };
+}

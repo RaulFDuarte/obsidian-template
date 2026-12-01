@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"
+  xmlns:content="http://purl.org/rss/1.0/modules/content/"
+  xmlns:media="http://search.yahoo.com/mrss/"
+  xmlns:wfw="http://wellformedweb.org/CommentAPI/"
+  xmlns:dc="http://purl.org/dc/elements/1.1/"
+  xmlns:atom="http://www.w3.org/2005/Atom"
+  xmlns:sy="http://purl.org/rss/1.0/modules/syndication/"
+  xmlns:slash="http://purl.org/rss/1.0/modules/slash/"
+	>
+
+<channel>
+	<title>Quanta Magazine</title>
+	<atom:link href="https://www.quantamagazine.org/feed/" rel="self" type="application/rss+xml"></atom:link>
+	<link>https://www.quantamagazine.org</link>
+	<description>Illuminating science</description>
+	<lastBuildDate>Mon, 30 Nov 2026 18:31:53 -0500</lastBuildDate>
+	<language>en-US</language>
+	<sy:updatePeriod>hourly</sy:updatePeriod>
+	<sy:updateFrequency>1</sy:updateFrequency>
+	<generator>https://wordpress.org/?v=7.1.2</generator>
+	<item>
+		<title>Does Behavior Emerge From Beyond the Physical World?</title>
+		<link>https://www.quantamagazine.org/does-behavior-emerge-from-beyond-the-physical-world-20261130/</link>
+		<comments>https://www.quantamagazine.org/does-behavior-emerge-from-beyond-the-physical-world-20261130/#respond</comments>
+		<pubDate>Mon, 30 Nov 2026 15:14:15 +0000</pubDate>
+    <dc:creator><![CDATA[Natalie Wolchover]]></dc:creator>
+				<category><![CDATA[Biology]]></category>
+
+		<guid isPermaLink="false">https://www.quantamagazine.org/?p=169635</guid>
+		<description><![CDATA[The ‘Platonic space hypothesis,’ a provocative theory from a provocative biologist, aims to explain emergent behavior in novel life forms and agentic systems.            <p>The post <a href="https://www.quantamagazine.org/does-behavior-emerge-from-beyond-the-physical-world-20261130/" target="_blank">Does Behavior Emerge From Beyond the Physical World?</a> first appeared on <a href="https://www.quantamagazine.org" target="_blank">Quanta Magazine</a></p>]]></description>
+				<content:encoded><![CDATA[<p>&ldquo;O f all the many unpopular positions I&rsquo;ve taken over the decades &hellip; this one has by far generated the most pushback,&rdquo; Michael Levin, the prominent synthetic biologist at Tufts University, wrote on X in September 2026, with a link to his new paper in the journal Philosophies. &ldquo;Kind of amazing to me how incendiary this is. What can I say. &hellip; Our job is to call it as we see it, and right now for me&#8230;</p>
+<p><a href="https://www.quantamagazine.org/does-behavior-emerge-from-beyond-the-physical-world-20261130/" rel="nofollow">Source</a></p>]]></content:encoded>
+			<wfw:commentRss>https://www.quantamagazine.org/does-behavior-emerge-from-beyond-the-physical-world-20261130/feed/</wfw:commentRss>
+		<slash:comments>0</slash:comments>
+<media:content url="https://www.quantamagazine.org/wp-content/uploads/2026/11/Qualia_PlatonicSpaces-crInbarKranz-Default.webp" type="image/jpg"></media:content>
+	</item>
+</channel>
+</rss>

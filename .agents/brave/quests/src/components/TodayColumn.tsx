@@ -1,3 +1,6 @@
+import { useState, type ReactNode } from 'react';
+import { CardDetailsView, type CardDetails } from './CardDetails.tsx';
+import { MISSION_DRAG } from './Backlog.tsx';
 import './TodayColumn.css';
 
 export type TodayRow =
@@ -11,6 +14,12 @@ export type TodayRow =
       total: number;
       /** Its window is on now. */
       now: boolean;
+      /** How many variants it has (V only when there is a choice). */
+      variants: number;
+      /** Today's variant, when it is not the whole block. */
+      variant?: string;
+      /** The note's time, when the block was postponed today. */
+      shiftedFrom?: string;
     }
   | {
       kind: 'task';
@@ -26,22 +35,47 @@ export type TodayRow =
     };
 
 interface TodayColumnProps {
+  /** The HOJE heading with the view switch (Calendar.tsx). */
+  header: ReactNode;
   rows: TodayRow[];
   loading: boolean;
   unavailable: boolean;
   hint?: string | undefined;
   /** Index of the selected row, or -1 when this column isn't the active one. */
   selected: number;
+  /** The selected row grows to show these (sub-items, a block's quests). */
+  details?: CardDetails | undefined;
   onSelect: (index: number) => void;
   onOpen: (index: number) => void;
   onComplete: (id: string) => void;
+  /** A Missões card dropped here: it lands today (Alt = prazo). */
+  onDrop: (cardId: string, due: boolean) => void;
 }
 
 /** "Hoje" column: routine blocks and today's agenda by time. Presentational. */
-export function TodayColumn({ rows, loading, unavailable, hint, selected, onSelect, onOpen, onComplete }: TodayColumnProps) {
+export function TodayColumn({ header, rows, loading, unavailable, hint, selected, details, onSelect, onOpen, onComplete, onDrop }: TodayColumnProps) {
+  const [over, setOver] = useState(false);
   return (
-    <section className={`today${selected >= 0 ? ' today--active' : ''}`} aria-busy={loading}>
-      <span className="section-label">HOJE</span>
+    <section
+      className={`today${selected >= 0 ? ' today--active' : ''}${over ? ' today--drop' : ''}`}
+      aria-busy={loading}
+      onDragOver={(event) => {
+        if (!event.dataTransfer.types.includes(MISSION_DRAG)) return;
+        event.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false);
+      }}
+      onDrop={(event) => {
+        setOver(false);
+        const id = event.dataTransfer.getData(MISSION_DRAG);
+        if (!id) return;
+        event.preventDefault();
+        onDrop(id, event.altKey);
+      }}
+    >
+      {header}
       {unavailable && <p className="today__empty">Serviço flow-brave fora do ar.</p>}
       {!loading && !unavailable && rows.length === 0 && <p className="today__empty">Nada marcado para hoje.</p>}
       <ul className="today__rows">
@@ -66,6 +100,7 @@ export function TodayColumn({ rows, loading, unavailable, hint, selected, onSele
                   {row.kind === 'block' ? (
                     <>
                       Rotina · {row.title}
+                      {row.variant && <span className="today__variant"> · {row.variant}</span>}
                       {row.total > 0 && (
                         <span className="today__count">
                           {' '}
@@ -77,6 +112,11 @@ export function TodayColumn({ rows, loading, unavailable, hint, selected, onSele
                     row.title
                   )}
                 </span>
+                {row.kind === 'block' && row.shiftedFrom && (
+                  <span className="today__meta">
+                    <span className="today__shifted">adiado de {row.shiftedFrom}</span>
+                  </span>
+                )}
                 {row.kind === 'task' && (row.overdue || row.due || row.category || row.group) && (
                   <span className="today__meta">
                     {row.overdue && <span className="today__late">atrasada</span>}
@@ -92,6 +132,7 @@ export function TodayColumn({ rows, loading, unavailable, hint, selected, onSele
                 ✓
               </button>
             )}
+            {index === selected && details && <CardDetailsView details={details} />}
           </li>
         ))}
       </ul>

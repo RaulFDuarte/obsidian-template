@@ -1,0 +1,216 @@
+/* The line: a transparent input over a mirror that draws the parser's pieces in colour. */
+.creator__line {
+  position: relative;
+  border-radius: 0.7rem;
+  border: 1px solid rgb(255 255 255 / 12%);
+  background: rgb(255 255 255 / 4%);
+  transition: border-color 120ms ease;
+}
+
+.creator__line--on {
+  border-color: var(--selection);
+}
+
+.creator__mirror,
+.creator__input {
+  padding: 0.75rem 0.95rem;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  line-height: 1.5rem;
+  letter-spacing: 0;
+  white-space: pre;
+}
+
+.creator__mirror {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  color: var(--ink);
+}
+
+.creator__input {
+  position: relative;
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--ink);
+}
+
+.creator__input::selection {
+  background: rgb(232 184 75 / 30%);
+  color: transparent;
+}
+
+.creator__placeholder {
+  color: rgb(139 143 168 / 55%);
+}
+
+/* Each recognized piece keeps its glyphs where the input has them: colour and a background only, no padding. */
+.creator__token {
+  border-radius: 0.25rem;
+}
+
+.creator__token--date,
+.creator__token--time {
+  color: var(--accent-main-strong);
+  background: rgb(232 184 75 / 16%);
+}
+
+.creator__token--deadline {
+  color: #f0a39d;
+  background: rgb(196 112 106 / 22%);
+}
+
+.creator__token--area {
+  color: #7fd6ca;
+  background: rgb(79 182 168 / 18%);
+}
+
+.creator__token--miss {
+  color: var(--accent-amber);
+  background: none;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.25em;
+}
+
+.creator__token--quoted {
+  color: var(--ink-muted);
+}
+
+/* The chips: what the line understood, each one a field when it has the focus. */
+.creator__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.creator__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 12%);
+  background: rgb(255 255 255 / 5%);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--ink);
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.creator__chip--gold {
+  color: var(--accent-main-strong);
+  border-color: rgb(232 184 75 / 35%);
+}
+
+.creator__chip--rose {
+  color: #f0a39d;
+  border-color: rgb(196 112 106 / 45%);
+}
+
+.creator__chip--teal {
+  color: #7fd6ca;
+  border-color: rgb(79 182 168 / 40%);
+}
+
+.creator__chip--empty {
+  color: var(--ink-muted);
+  border-style: dashed;
+  border-color: rgb(255 255 255 / 16%);
+}
+
+.creator__chip--on {
+  border-style: solid;
+  border-color: var(--selection);
+  background: var(--surface-hover);
+}
+
+.creator__chip--static {
+  cursor: default;
+  opacity: 0.85;
+}
+
+/* The field of the chip in focus. */
+.creator__field {
+  padding-top: 0.2rem;
+}
+
+.creator__field--dial {
+  display: flex;
+  justify-content: center;
+}
+
+.creator__field--area {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.creator__search {
+  padding: 0.55rem 0.8rem;
+  border-radius: 0.6rem;
+  border: 1px solid var(--selection);
+  background: rgb(255 255 255 / 4%);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  outline: none;
+}
+
+.creator__search::placeholder {
+  color: rgb(139 143 168 / 60%);
+}
+
+.creator__results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.creator__result {
+  width: 100%;
+  padding: 0.45rem 0.8rem;
+  border-radius: 0.5rem;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 0.92rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.creator__result--cursor {
+  border-color: var(--selection);
+  background: var(--surface-hover);
+}
+
+.creator__result--on::after {
+  content: ' ✓';
+  color: var(--accent-side);
+}
+
+.creator__result-area {
+  color: var(--ink-muted);
+}
+
+.creator__none {
+  padding: 0.45rem 0.8rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+}
+
+.creator__error {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--accent-amber);
+}

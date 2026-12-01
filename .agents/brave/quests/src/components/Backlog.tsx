@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { NoteInput } from './NoteInput.tsx';
+import { CardDetailsView, type CardDetails } from './CardDetails.tsx';
 import './Backlog.css';
 
 export interface BacklogCard {
@@ -21,11 +23,23 @@ export interface BacklogCard {
   delta?: number;
 }
 
+/** A group deleted in Brave, asked about on top of the column (one at a time). */
+export interface DeletedCard {
+  id: string;
+  title: string;
+  /** Tabs its note still keeps: they come back on reopen. */
+  tabs: number;
+  /** Already-formatted "há 2 min". */
+  ago: string;
+}
+
 export type BacklogView =
   | { kind: 'loading' }
   | { kind: 'unavailable' }
   | {
       kind: 'cards';
+      /** A deleted group waiting for the user's call: shown first, at index 0. */
+      deleted?: DeletedCard | undefined;
       /** The comparison box, in the user's order (empty = no box). */
       box: BacklogCard[];
       /** The other cards. */
@@ -36,23 +50,29 @@ export type BacklogView =
       confirmed: boolean;
     };
 
-export interface DayChoice {
-  /** "YYYY-MM-DD" */
-  date: string;
-  /** "hoje", "amanhã", "qua 2" */
-  label: string;
-}
+export type { CardDetails };
+
+/** The drag type of a card dropped on Hoje's calendar (the data is the card's id). */
+export const MISSION_DRAG = 'application/x-flow-missao';
 
 interface BacklogProps {
   view: BacklogView;
-  /** Day picker open on the selected card (D): the days and the one chosen. */
-  picker?: { days: DayChoice[]; day: number } | undefined;
-  onSchedule: (id: string) => void;
-  onPickDay: (day: number) => void;
+  /** The card being taken to the calendar (Shift+→): dimmed until it lands. */
+  placing?: string | undefined;
+  /** The selected card grows to show these (sub-items or the note's first tabs). */
+  details?: CardDetails | undefined;
+  /** The Agendar button: the mouse side of Shift+→. */
+  onPlace: (id: string) => void;
   /** Index of the selected card over box + cards, or -1 when this column isn't the active one. */
   selected: number;
-  /** Notes are expanded for the selected card (toggled with N); hover also shows them. */
+  /** Notes are open for the selected card (N): its notes and a field for a
+   * new one (groups only). Hover also shows the notes. */
   notesOpen: boolean;
+  onCloseNotes: () => void;
+  /** Resolves true when the note landed in the group's Obsidian note. */
+  onSaveNote: (id: string, text: string) => Promise<boolean>;
+  /** The deleted group's call: keep (Space) or done (C). Enter reopens via onOpen. */
+  onDecideDeleted: (id: string, keep: boolean) => void;
   onSelect: (index: number) => void;
   onOpen: (id: string) => void;
   onPostpone: (id: string) => void;
@@ -74,7 +94,7 @@ interface BacklogProps {
  * priority place ("#7 de 41") is shown: it's the user's own judgment.
  */
 export function Backlog(props: BacklogProps) {
-  const { view, selected, notesOpen, picker, onSelect, onOpen, onPostpone } = props;
+  const { view, selected, notesOpen, details, onSelect, onOpen, onPostpone } = props;
   const [dragging, setDragging] = useState<{ id: string; boxIndex: number }>();
 
   if (view.kind === 'loading') {
@@ -90,7 +110,7 @@ export function Backlog(props: BacklogProps) {
     );
   }
 
-  if (view.cards.length === 0 && view.box.length === 0) {
+  if (view.cards.length === 0 && view.box.length === 0 && !view.deleted) {
     return (
       <section className="backlog backlog--empty">
         <span className="section-label">MISSÕES</span>
@@ -100,6 +120,7 @@ export function Backlog(props: BacklogProps) {
     );
   }
 
+  const head = view.deleted ? 1 : 0;
   const fromBox = dragging !== undefined && dragging.boxIndex >= 0;
   const showBox = view.box.length > 0 || (dragging !== undefined && !fromBox);
 
@@ -112,11 +133,17 @@ export function Backlog(props: BacklogProps) {
         index === selected && 'backlog__card--selected',
         index === selected && notesOpen && 'backlog__card--notes-open',
         item.id === dragging?.id && 'backlog__card--dragging',
+        item.id === props.placing && 'backlog__card--placing',
       ]
         .filter(Boolean)
         .join(' ')}
       draggable={!view.confirmed}
-      onDragStart={() => setDragging({ id: item.id, boxIndex })}
+      onDragStart={(event) => {
+        setDragging({ id: item.id, boxIndex });
+        // The calendar takes it too: dropped on a day, it lands there (Alt = prazo).
+        event.dataTransfer.setData(MISSION_DRAG, item.id);
+        event.dataTransfer.effectAllowed = 'move';
+      }}
       onDragEnd={() => setDragging(undefined)}
       onDragOver={(event) => event.preventDefault()}
       onDrop={(event) => {
@@ -143,7 +170,7 @@ export function Backlog(props: BacklogProps) {
             )}
           </span>
           {item.motivationHint && <span className="backlog__motivation">{item.motivationHint}</span>}
-          {item.task && index === selected && !picker && boxIndex < 0 && (
+          {item.task && index === selected && boxIndex < 0 && (
             <span className="backlog__hint keys">
               <kbd>Enter</kbd> cria o grupo e foca
             </span>
@@ -156,7 +183,7 @@ export function Backlog(props: BacklogProps) {
         ) : (
           boxIndex < 0 && (
             <span className="backlog__actions">
-              <button type="button" className="backlog__postpone" onClick={() => props.onSchedule(item.id)}>
+              <button type="button" className="backlog__postpone" onClick={() => props.onPlace(item.id)} title="Levar ao calendário (Shift+→)">
                 Agendar
               </button>
               <button type="button" className="backlog__postpone" onClick={() => onPostpone(item.id)}>
@@ -166,22 +193,7 @@ export function Backlog(props: BacklogProps) {
           )
         )}
       </div>
-      {picker && index === selected && (
-        <div className="backlog__picker" role="listbox" aria-label="Agendar para">
-          {picker.days.map((day, i) => (
-            <button
-              key={day.date}
-              type="button"
-              role="option"
-              aria-selected={i === picker.day}
-              className={`backlog__day${i === picker.day ? ' backlog__day--chosen' : ''}`}
-              onClick={() => props.onPickDay(i)}
-            >
-              {day.label}
-            </button>
-          ))}
-        </div>
-      )}
+      {index === selected && details && boxIndex < 0 && <CardDetailsView details={details} />}
       {item.notes.length > 0 && (
         <ul className="backlog__notes">
           {item.notes.map((note) => (
@@ -191,12 +203,60 @@ export function Backlog(props: BacklogProps) {
           ))}
         </ul>
       )}
+      {index === selected && notesOpen && (
+        <div
+          className="backlog__note-new"
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            (event.target as HTMLElement).blur();
+            props.onCloseNotes();
+          }}
+        >
+          {item.task ? (
+            <p className="backlog__note-hint keys">
+              As notas ficam no grupo da missão: <kbd>Enter</kbd> cria o grupo.
+            </p>
+          ) : (
+            <NoteInput key={item.id} autoFocus placeholder="Nova nota sobre esta missão…" onSave={(text) => props.onSaveNote(item.id, text)} />
+          )}
+        </div>
+      )}
     </li>
   );
+
+  const deleted = view.deleted;
+  const deletedSelected = deleted !== undefined && selected === 0;
 
   return (
     <section className={`backlog${selected >= 0 ? ' backlog--active' : ''}`}>
       <span className="section-label">MISSÕES</span>
+      {deleted && (
+        <div
+          className={`backlog__deleted${deletedSelected ? ' backlog__deleted--selected' : ''}`}
+          role="alert"
+          onMouseEnter={() => onSelect(0)}
+        >
+          <span className="backlog__deleted-label">⚠ GRUPO EXCLUÍDO · CONCLUIU?</span>
+          <span className="backlog__title">{deleted.title}</span>
+          <span className="backlog__meta">
+            <span>
+              {deleted.tabs === 1 ? '1 aba salva na nota' : `${deleted.tabs} abas salvas na nota`} · excluído {deleted.ago}
+            </span>
+          </span>
+          <span className="backlog__deleted-actions keys">
+            <button type="button" onClick={() => props.onDecideDeleted(deleted.id, false)}>
+              <kbd>C</kbd> concluir
+            </button>
+            <button type="button" onClick={() => onOpen(deleted.id)}>
+              <kbd>Enter</kbd> reabrir
+            </button>
+            <button type="button" onClick={() => props.onDecideDeleted(deleted.id, true)}>
+              <kbd>Espaço</kbd> manter missão
+            </button>
+          </span>
+        </div>
+      )}
       {showBox && (
         <div
           className={`backlog__box${view.confirmed ? ' backlog__box--confirmed' : ''}`}
@@ -210,7 +270,7 @@ export function Backlog(props: BacklogProps) {
             {view.confirmed ? 'PRIORIDADE ATUALIZADA' : 'COMPARAR · mais importante no topo'}
           </span>
           {view.box.length > 0 ? (
-            <ul className="backlog__cards backlog__cards--box">{view.box.map((item, i) => card(item, i, i))}</ul>
+            <ul className="backlog__cards backlog__cards--box">{view.box.map((item, i) => card(item, head + i, i))}</ul>
           ) : (
             <p className="backlog__box-hint">Solte aqui para comparar</p>
           )}
@@ -229,7 +289,7 @@ export function Backlog(props: BacklogProps) {
           setDragging(undefined);
         }}
       >
-        {view.cards.map((item, i) => card(item, view.box.length + i, -1))}
+        {view.cards.map((item, i) => card(item, head + view.box.length + i, -1))}
       </ul>
     </section>
   );

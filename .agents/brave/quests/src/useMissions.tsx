@@ -12,14 +12,22 @@
  * the confirmation; then every pair of the box becomes an Elo match, the
  * cards show how they moved for a moment, and leave today's screen.
  *
- * D opens a day picker (today and the next 6 days) that writes ⏳ in
- * Projetos: the mission leaves this list and shows up in Hoje on that day.
- * How much fits in a day is never shown here: capacity is variable and
- * hidden by design.
+ * Shift+→ takes the selected card into Hoje's calendar as a ghost (the
+ * calendar owns the rest, calendar.ts): the card stays here, dimmed, until
+ * Enter writes the day. How much fits in a day is never shown here:
+ * capacity is variable and hidden by design.
+ *
+ * The MISSÕES heading is selectable: Enter there creates a mission.
+ *
+ * A group deleted in Brave isn't a card: its task waits as `[/]` and the
+ * column asks about it on top, one at a time (C done, Enter reopen now,
+ * Space keep as a mission). N opens a card's notes with a field to add one.
  */
 
 import { useEffect, useRef, useState } from 'react';
 import {
+  agoLabel,
+  deletedQueue,
   isHighPriority,
   localDate,
   nextPostpone,
@@ -33,15 +41,14 @@ import {
   type BacklogItem,
 } from './backlog.ts';
 import { neglectMotivation } from './rulesEngine.ts';
-import { fetchBacklog, postponeItem, savePriorities, scheduleItem } from './flowBrave.ts';
+import { addNote, completeDeleted, fetchBacklog, keepMission, postponeItem, savePriorities } from './flowBrave.ts';
 import { loadRankedToday, saveRankedToday } from './storage.ts';
-import { Backlog, type BacklogCard, type DayChoice } from './components/Backlog.tsx';
+import { Backlog, type BacklogCard, type CardDetails, type DeletedCard } from './components/Backlog.tsx';
 import type { HomeCommand, Legend, SectionModel } from './sections.ts';
 
 /** How long the confirmed box stays up showing each card's change. */
 const CONFIRM_FEEDBACK_MS = 1500;
 const CARDS_SHOWN = 7;
-const PICKER_DAYS = 7;
 
 const move = <T,>(list: readonly T[], from: number, to: number): T[] => {
   const next = [...list];
@@ -50,24 +57,25 @@ const move = <T,>(list: readonly T[], from: number, to: number): T[] => {
   return next;
 };
 
-/** Today and the next days, as the picker shows them ("hoje", "amanhã", "qua 2"). */
-export function pickerDays(today: string, count = PICKER_DAYS): DayChoice[] {
-  const [year, month, day] = today.split('-').map(Number);
-  return Array.from({ length: count }, (_, offset) => {
-    const date = new Date(year!, month! - 1, day! + offset);
-    const weekday = date.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
-    const label = offset === 0 ? 'hoje' : offset === 1 ? 'amanhã' : `${weekday} ${date.getDate()}`;
-    return { date: localDate(date), label };
-  });
-}
+/** "YYYY-MM-DD HH:mm" local, as the service writes a note's line. */
+const noteStamp = (date: Date) => `${localDate(date)} ${date.toTimeString().slice(0, 5)}`;
 
-const LEGENDS: Record<'plain' | 'box-open' | 'in-box' | 'picking', Legend> = {
+const LEGENDS: Record<'plain' | 'box-open' | 'in-box' | 'deleted' | 'notes', Legend> = {
+  deleted: [
+    [['C'], 'concluir'],
+    [['Enter'], 'reabrir agora'],
+    [['Espaço'], 'manter missão'],
+  ],
+  notes: [
+    [['Enter'], 'salvar nota'],
+    [['Esc'], 'fechar notas'],
+  ],
   plain: [
     [['↑', '↓'], 'escolher'],
     [['Enter'], 'abrir'],
     [['Shift', '↑', '↓'], 'comparar'],
     [['A'], 'adiar'],
-    [['D'], 'agendar'],
+    [['Shift', '→'], 'levar ao calendário'],
     [['N'], 'notas'],
   ],
   'box-open': [
@@ -75,7 +83,7 @@ const LEGENDS: Record<'plain' | 'box-open' | 'in-box' | 'picking', Legend> = {
     [['Shift', '↑', '↓'], 'levar ao box'],
     [['Enter'], 'abrir'],
     [['A'], 'adiar'],
-    [['D'], 'agendar'],
+    [['Shift', '→'], 'levar ao calendário'],
   ],
   'in-box': [
     [['↑', '↓'], 'escolher'],
@@ -83,12 +91,9 @@ const LEGENDS: Record<'plain' | 'box-open' | 'in-box' | 'picking', Legend> = {
     [['Enter'], 'confirmar ordem'],
     [['Esc'], 'tirar do box'],
   ],
-  picking: [
-    [['←', '→'], 'dia'],
-    [['Enter'], 'agendar'],
-    [['Esc'], 'cancelar'],
-  ],
 };
+
+const TITLE_LEGEND: Legend = [[['Enter'], 'criar missão']];
 
 interface MissionsOptions {
   enabled: boolean;
@@ -96,12 +101,18 @@ interface MissionsOptions {
   turn: number;
   /** Enter on a card: the focus starts on it (a task first becomes a group). */
   onOpen: (item: BacklogItem) => void;
-  /** A mission got a day: Hoje may have a new item. */
-  onScheduled: () => void;
+  /** Shift+→ (or the Agendar button): the card goes to the calendar as a ghost. */
+  onPlace: (item: BacklogItem) => void;
+  /** The card being taken to the calendar: dimmed here until it lands or the ghost is dropped. */
+  placing?: string | undefined;
+  /** Enter on the MISSÕES heading. */
+  onCreate: () => void;
+  /** What the selected card shows when it grows: sub-items of Projetos or the note's first tabs. */
+  detailsFor: (item: BacklogItem) => CardDetails | undefined;
   onNotice: (text: string | undefined) => void;
 }
 
-export function useMissions({ enabled, today, turn, onOpen, onScheduled, onNotice }: MissionsOptions) {
+export function useMissions({ enabled, today, turn, onOpen, onPlace, placing, onCreate, detailsFor, onNotice }: MissionsOptions) {
   const [items, setItems] = useState<BacklogItem[] | undefined | 'loading'>('loading');
   const itemsRef = useRef<BacklogItem[]>([]);
   itemsRef.current = Array.isArray(items) ? items : [];
@@ -115,8 +126,6 @@ export function useMissions({ enabled, today, turn, onOpen, onScheduled, onNotic
   const [rankedToday] = useState(() => loadRankedToday(today));
   const [selected, setSelected] = useState(0);
   const [notesOpen, setNotesOpen] = useState(false);
-  /** Day picker open on the selected card: index into pickerDays. */
-  const [picking, setPicking] = useState<{ id: string; day: number }>();
 
   useEffect(() => {
     if (!enabled) return;
@@ -150,15 +159,33 @@ export function useMissions({ enabled, today, turn, onOpen, onScheduled, onNotic
     setBox((current) => current.filter((boxed) => boxed !== id));
     setSelected((current) => Math.min(current, Math.max(0, next.length - 1)));
     setNotesOpen(false);
-    setPicking(undefined);
+  };
+
+  // --- deleted groups --------------------------------------------------------
+
+  /** The deleted group asked about now: one at a time, the next once this one is decided. */
+  const deleted = deletedQueue(list).find((item) => !handled.has(item.id));
+  const head = deleted ? 1 : 0;
+
+  const decideDeleted = (id: string, keep: boolean) => {
+    const item = byId.get(id);
+    if (item === undefined) return;
+    const { deleted: _gone, ...kept } = item;
+    // Kept: an ordinary mission from now on (not dealt into this view, to keep the cards still).
+    finishCard(id, keep ? list.map((other) => (other.id === id ? kept : other)) : list.filter((other) => other.id !== id));
+    void (keep ? keepMission(id) : completeDeleted(id)).then((result) => {
+      if (!result.ok) onNotice(`Não consegui ${keep ? 'manter' : 'concluir'} "${item.title}": ${result.warnings.join(' ')}`);
+    });
   };
 
   // --- comparison box ------------------------------------------------------
 
-  /** What the column shows, top to bottom: the box, then the other cards. */
-  const display = [...box, ...order.filter((id) => !box.includes(id))];
-  const inBox = selected < box.length && confirmed === undefined;
-  const displayOf = (nextBox: string[]) => [...nextBox, ...order.filter((id) => !nextBox.includes(id))];
+  /** What the column shows, top to bottom: the deleted group, the box, then the other cards. */
+  const displayOf = (nextBox: string[]) => [...(deleted ? [deleted.id] : []), ...nextBox, ...order.filter((id) => !nextBox.includes(id))];
+  const display = displayOf(box);
+  // A decision or a refill can leave the selection past the end.
+  if (display.length > 0 && selected > display.length - 1) setSelected(display.length - 1);
+  const inBox = selected >= head && selected < head + box.length && confirmed === undefined;
   const selectCard = (id: string, nextDisplay: string[]) => setSelected(Math.max(0, nextDisplay.indexOf(id)));
 
   const boxAdd = (id: string, at = box.length) => {
@@ -204,7 +231,7 @@ export function useMissions({ enabled, today, turn, onOpen, onScheduled, onNotic
       setOrder(topUp(order.filter((id) => !compared.includes(id)), updated, handled));
       setBox([]);
       setConfirmed(undefined);
-      setSelected(0);
+      setSelected(head);
     }, CONFIRM_FEEDBACK_MS);
   };
 
@@ -227,36 +254,47 @@ export function useMissions({ enabled, today, turn, onOpen, onScheduled, onNotic
     onOpen(item);
   };
 
-  const days = pickerDays(today);
-  const schedule = (id: string, day: number) => {
+  /** A new line in the group's note (## Notas), shown on the card right away. */
+  const saveNote = async (id: string, text: string) => {
+    const result = await addNote(id, text);
+    if (result.ok) {
+      const note = { at: noteStamp(new Date()), text };
+      setItems(itemsRef.current.map((other) => (other.id === id ? { ...other, notes: [...other.notes, note] } : other)));
+    }
+    return result.ok;
+  };
+
+  /** The ghost landed (Enter in the calendar): the card leaves this view. */
+  const placed = (id: string) => {
+    if (byId.has(id)) finishCard(id, list.filter((other) => other.id !== id));
+  };
+
+  const place = (id: string) => {
     const item = byId.get(id);
-    const choice = days[day];
-    if (item === undefined || choice === undefined) return;
-    finishCard(id, list.filter((other) => other.id !== id));
-    void scheduleItem(id, choice.date).then((result) => {
-      if (!result.ok) return onNotice(`Não consegui agendar "${item.title}": ${result.warnings.join(' ')}`);
-      onScheduled();
-    });
+    if (item === undefined) return;
+    setNotesOpen(false);
+    onPlace(item);
   };
 
   const command = (cmd: HomeCommand): boolean => {
     const id = display[selected];
-    if (picking !== undefined) {
-      if (cmd === 'left' || cmd === 'right') {
-        setPicking({ ...picking, day: Math.min(PICKER_DAYS - 1, Math.max(0, picking.day + (cmd === 'left' ? -1 : 1))) });
-      } else if (cmd === 'open') schedule(picking.id, picking.day);
-      else if (cmd === 'back' || cmd === 'schedule') setPicking(undefined);
-      return true; // the picker owns the keyboard while open
-    }
     if (id === undefined) return false;
+    if (deleted && selected === 0) {
+      if (cmd === 'complete') decideDeleted(id, false);
+      else if (cmd === 'toggle') decideDeleted(id, true);
+      else if (cmd === 'open') open(id);
+      else return cmd === 'move-up' || cmd === 'move-down' || cmd === 'move-right' || cmd === 'postpone' || cmd === 'notes';
+      return true;
+    }
     if (cmd === 'move-up' || cmd === 'move-down') {
-      if (inBox) boxMove(selected, selected + (cmd === 'move-up' ? -1 : 1));
+      if (inBox) boxMove(selected - head, selected - head + (cmd === 'move-up' ? -1 : 1));
       else boxAdd(id);
       return true;
     }
     if (cmd === 'back') {
-      if (!inBox) return false;
-      boxRemove(id);
+      if (notesOpen) setNotesOpen(false);
+      else if (inBox) boxRemove(id);
+      else return false;
       return true;
     }
     if (cmd === 'open') {
@@ -266,7 +304,7 @@ export function useMissions({ enabled, today, turn, onOpen, onScheduled, onNotic
     }
     if (inBox) return false;
     if (cmd === 'postpone') postpone(id);
-    else if (cmd === 'schedule') setPicking({ id, day: 0 });
+    else if (cmd === 'move-right') place(id);
     else if (cmd === 'notes') setNotesOpen((value) => !value);
     else return false;
     return true;
@@ -295,10 +333,26 @@ export function useMissions({ enabled, today, turn, onOpen, onScheduled, onNotic
       ...(delta !== undefined ? { delta } : {}),
     };
   };
+  const deletedCard: DeletedCard | undefined = deleted && {
+    id: deleted.id,
+    title: deleted.title,
+    tabs: deleted.deleted!.tabs,
+    ago: agoLabel(deleted.deleted!.since, now),
+  };
   const boxCards = box.flatMap((id) => (byId.has(id) ? [toCard(byId.get(id)!)] : []));
-  const cards = display.slice(box.length).flatMap((id) => (byId.has(id) ? [toCard(byId.get(id)!)] : []));
+  const cards = display.slice(head + box.length).flatMap((id) => (byId.has(id) ? [toCard(byId.get(id)!)] : []));
   const first = display[0] !== undefined ? byId.get(display[0]) : undefined;
-  const mode = picking ? 'picking' : inBox ? 'in-box' : box.length > 0 ? 'box-open' : 'plain';
+  const selectedItem = display[selected] !== undefined ? byId.get(display[selected]!) : undefined;
+  const mode =
+    deleted && selected === 0
+      ? 'deleted'
+      : notesOpen && byId.get(display[selected] ?? '')?.kind !== 'task'
+          ? 'notes'
+          : inBox
+            ? 'in-box'
+            : box.length > 0
+              ? 'box-open'
+              : 'plain';
 
   const model: SectionModel = {
     id: 'missoes',
@@ -308,7 +362,6 @@ export function useMissions({ enabled, today, turn, onOpen, onScheduled, onNotic
     select: (index) => {
       setSelected(index);
       setNotesOpen(false);
-      setPicking(undefined);
     },
     render: (active) => (
       <Backlog
@@ -317,22 +370,22 @@ export function useMissions({ enabled, today, turn, onOpen, onScheduled, onNotic
             ? { kind: 'loading' }
             : items === undefined
               ? { kind: 'unavailable' }
-              : { kind: 'cards', box: boxCards, cards, total: list.length, confirmed: confirmed !== undefined }
+              : { kind: 'cards', deleted: deletedCard, box: boxCards, cards, total: list.length, confirmed: confirmed !== undefined }
         }
         selected={active ? selected : -1}
-        notesOpen={notesOpen}
-        picker={picking && active ? { days, day: picking.day } : undefined}
-        onSelect={(index) => {
-          setSelected(index);
-          setPicking(undefined);
-        }}
+        notesOpen={notesOpen && active}
+        onCloseNotes={() => setNotesOpen(false)}
+        onSaveNote={saveNote}
+        onDecideDeleted={decideDeleted}
+        placing={placing}
+        details={active && selectedItem && !notesOpen ? detailsFor(selectedItem) : undefined}
+        onSelect={setSelected}
         onOpen={open}
         onPostpone={postpone}
-        onSchedule={(id) => {
+        onPlace={(id) => {
           setSelected(display.indexOf(id));
-          setPicking({ id, day: 0 });
+          place(id);
         }}
-        onPickDay={(day) => picking && schedule(picking.id, day)}
         onBoxAdd={boxAdd}
         onBoxMove={boxMove}
         onBoxRemove={boxRemove}
@@ -350,8 +403,8 @@ export function useMissions({ enabled, today, turn, onOpen, onScheduled, onNotic
       ),
     command,
     legend: LEGENDS[mode],
-    modal: picking !== undefined,
+    title: { command: (cmd) => (cmd === 'open' ? (onCreate(), true) : false), legend: TITLE_LEGEND, click: onCreate },
   };
 
-  return { model, byId, all: list } as const;
+  return { model, byId, all: list, placed } as const;
 }

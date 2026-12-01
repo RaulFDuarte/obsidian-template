@@ -5,9 +5,9 @@
 // (quests/src/backlog.ts). O que mexe no Brave e nas notas fica no serviço e chega aqui em `ctx`.
 import { createRequire } from "node:module";
 import fs from "node:fs";
-import { gravar } from "../notas.mjs";
+import { campo, concluirTarefa, gravar, mudarStatus } from "../notas.mjs";
 import { acao } from "./base.mjs";
-import { PRIORIDADE_PADRAO, itensBacklog } from "./backlog.mjs";
+import { PRIORIDADE_PADRAO, itemDaNota, itensBacklog } from "./backlog.mjs";
 
 const require = createRequire(import.meta.url);
 // O mesmo leitor do Projetos que o plugin flow-inbox usa (arquivar, contar atrasadas).
@@ -17,7 +17,28 @@ const DATA = /^\d{4}-\d{2}-\d{2}$/;
 const PREFIXO = "t-"; // id de tarefa na nova aba; o resto é o 🆔 (ou o id derivado) do Projetos
 const idGrupo = (v) => typeof v === "string" && /^[\w-]{1,40}$/.test(v);
 const texto = (v, max) => typeof v === "string" && v.trim() && v.length <= max;
+// Id da aba de onde a missão foi aberta: ela vira a primeira aba do grupo (null = sem aba, ex.: o popup).
+const idAba = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
 export const ehTarefa = (id) => id.startsWith(PREFIXO);
+/** Caminho da nota do grupo como os links do Projetos o escrevem (relativo ao vault, sem `.md`). */
+const caminhoNota = (arquivo) => `${projetosJs.PASTA_VIVA}${arquivo}`;
+
+/** "AAAA-MM-DD HH:mm" (local, como o serviço grava `excluido:`) em ISO; sem data válida, null. */
+const isoLocal = (s) => {
+  const d = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(s) ? new Date(s.replace(" ", "T")) : null;
+  return d && !Number.isNaN(d.getTime()) ? d.toISOString() : null;
+};
+
+/**
+ * Grupos excluídos no Brave que esperam a decisão na nova aba: nota com `estado: apagado` e tarefa `[/]`.
+ * Cada um diz quantas abas a nota guarda e desde quando foi excluído.
+ */
+export function itensExcluidos(notas, status, tocado, mtime) {
+  return notas.filter((n) => n.estado === "apagado" && status(n.arquivo) === "/").map((n) => ({
+    ...itemDaNota(n, tocado, mtime),
+    excluido: { abas: n.itens.length, desde: isoLocal(campo(n, "excluido")) ?? new Date(mtime(n)).toISOString() },
+  }));
+}
 
 /** Estado das tarefas sem data (prioridade, adiamento, quando apareceram), fora do Projetos: é da nova aba. */
 function lerEstado(arquivo) {
@@ -46,9 +67,10 @@ export function itensTarefas(semData, estado, agora) {
 }
 
 /**
- * ctx: `notas()`, `tocados()`, `mtime(nota)`, `projetos()` (texto) e `mudarProjetos(fn)`, `estado`
- * (arquivo das tarefas), `hoje()`, e as ações do serviço: `abrirGrupo(id)`, `criarGrupo(tarefa)` (a tarefa
- * vira grupo e entra em foco), `adiarGrupo`, `notaGrupo`, `priorizarGrupos` e `mudouProjetos()`.
+ * ctx: `notas()`, `tocados()`, `mtime(nota)`, `projetos()` (texto) e `mudarProjetos(fn)`, `statusTarefa(arquivo)`
+ * (status da tarefa do grupo, só das notas vivas), `estado` (arquivo das tarefas), `hoje()`, e as ações do
+ * serviço: `abrirGrupo(id, aba)`, `criarGrupo(tarefa, aba)` (a tarefa vira grupo e entra em foco; `aba` é a
+ * aba que vira a página da missão), `adiarGrupo`, `notaGrupo` e `priorizarGrupos`.
  */
 export function criarMissoes(ctx) {
   let estado = lerEstado(ctx.estado);
@@ -64,9 +86,14 @@ export function criarMissoes(ctx) {
     for (const t of semData) novo[t.id] ??= { vistaEm: agora };
     if (JSON.stringify(novo) !== JSON.stringify(estado)) { estado = novo; salvar(); }
     const agendados = new Set(datadas.map((d) => d.grupo).filter(Boolean));
-    const grupos = itensBacklog(ctx.notas().filter((n) => !agendados.has(n.arquivo)), ctx.tocados(), ctx.mtime)
+    const notas = ctx.notas();
+    // Excluído no Brave e mantido como missão (`[ ]`): volta à lista; o grupo nasce de novo ao abrir.
+    const mantidos = notas.filter((n) => n.estado === "apagado" && ctx.statusTarefa(n.arquivo) === " ");
+    const grupos = [...itensBacklog(notas, ctx.tocados(), ctx.mtime), ...mantidos.map((n) => itemDaNota(n, ctx.tocados(), ctx.mtime))]
+      .filter((g) => !agendados.has(g.titulo))
       .map((g) => ({ ...g, tipo: "grupo", epico: null }));
-    return { grupos, tarefas: itensTarefas(semData, estado, agora), semData };
+    const excluidos = itensExcluidos(notas, ctx.statusTarefa, ctx.tocados(), ctx.mtime).map((g) => ({ ...g, tipo: "grupo", epico: null }));
+    return { grupos, excluidos, tarefas: itensTarefas(semData, estado, agora), semData };
   }
 
   async function agendar({ id, data }) {
@@ -78,18 +105,35 @@ export function criarMissoes(ctx) {
     return ok ? { ok: true } : { ok: false, motivo: "tarefa não encontrada no Projetos" };
   }
 
+  /** Muda a tarefa de um grupo excluído (nota `apagado`, tarefa `[/]`) com `mudar(projetos, caminho)`. */
+  async function excluido(id, mudar) {
+    const nota = ctx.notas().find((n) => n.id === id);
+    if (!nota || nota.estado !== "apagado") return { ok: false, motivo: "o grupo não está excluído" };
+    const ok = await ctx.mudarProjetos((p) => {
+      const novo = mudar(p, caminhoNota(nota.arquivo));
+      return novo === p ? null : novo;
+    });
+    return ok ? { ok: true } : { ok: false, motivo: "tarefa do grupo não encontrada no Projetos" };
+  }
+
   return {
     id: "missoes",
     dados() {
-      const { grupos, tarefas } = lista();
-      return { itens: [...grupos, ...tarefas] };
+      const { grupos, excluidos, tarefas } = lista();
+      return { itens: [...excluidos, ...grupos, ...tarefas] };
     },
     acoes: {
-      abrir: acao((c) => (idGrupo(c.id) ? { id: c.id } : null), ({ id }) => {
-        if (!ehTarefa(id)) return ctx.abrirGrupo(id);
-        const tarefa = lista().semData.find((t) => `${PREFIXO}${t.id}` === id);
-        return tarefa ? ctx.criarGrupo(tarefa) : { ok: false, motivo: "tarefa não encontrada no Projetos" };
+      abrir: acao((c) => (idGrupo(c.id) && (c.aba == null || idAba(c.aba) !== null) ? { id: c.id, aba: idAba(c.aba) } : null), ({ id, aba }) => {
+        if (!ehTarefa(id)) return ctx.abrirGrupo(id, aba);
+        // Sem data (Missões) ou agendada (Hoje) sem grupo: a tarefa vira grupo, mantendo ⏳/📅.
+        const { semData, datadas } = projetosJs.missoes(ctx.projetos());
+        const tarefa = [...semData, ...datadas.filter((d) => !d.grupo)].find((t) => `${PREFIXO}${t.id}` === id);
+        return tarefa ? ctx.criarGrupo(tarefa, aba) : { ok: false, motivo: "tarefa não encontrada no Projetos" };
       }),
+      // Grupo excluído no Brave: C conclui (a tarefa vira [x] e o ciclo arquiva a nota, como antes) e
+      // Espaço mantém como missão comum (volta a [ ]; o grupo nasce de novo no próximo Enter).
+      concluir: acao((c) => (idGrupo(c.id) && !ehTarefa(c.id) ? { id: c.id } : null), ({ id }) => excluido(id, (p, caminho) => concluirTarefa(p, caminho, ctx.hoje()))),
+      manter: acao((c) => (idGrupo(c.id) && !ehTarefa(c.id) ? { id: c.id } : null), ({ id }) => excluido(id, (p, caminho) => mudarStatus(p, caminho, "/", " "))),
       adiar: acao(
         (c) => (idGrupo(c.id) && DATA.test(c.revisar ?? "") && Number.isInteger(c.adiamentos) && c.adiamentos > 0
           ? { id: c.id, revisar: c.revisar, adiamentos: c.adiamentos } : null),

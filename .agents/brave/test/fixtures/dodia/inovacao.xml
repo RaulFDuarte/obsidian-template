@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="ISO-8859-1" ?>
+<rss version="2.0" xmlns:atom="https://www.w3.org/2005/Atom">
+<channel>
+<title>RSS Feed do Site Inovação Tecnológica</title>
+<link>https://www.inovacaotecnologica.com.br</link>
+<image>
+<url>https://www.inovacaotecnologica.com.br/imagens/logobol.jpg</url>
+<title>RSS Feed do Site Inovação Tecnológica</title>
+<link>https://www.inovacaotecnologica.com.br</link>
+</image>
+<description>Notícias de ciência, tecnologia e inovação.</description>
+<language>pt-br</language>
+<copyright>Copyright 1999-2021 www.inovacaotecnologica.com.br. Todos os direitos reservados.</copyright>
+<lastBuildDate>Mon, 30 Nov 2026 08:29:29 -0300</lastBuildDate>
+<atom:link href="https://www.inovacaotecnologica.com.br/boletim/rss.xml" rel="self" type="application/rss+xml" />
+<item>
+<title>Borra de café vira biodiesel com alto rendimento</title>
+<link>https://www.inovacaotecnologica.com.br/noticias/noticia.php?artigo=borra-cafe-biodiesel&amp;id=010115261130</link>
+<guid isPermaLink='true'>https://www.inovacaotecnologica.com.br/noticias/noticia.php?artigo=borra-cafe-biodiesel&amp;id=010115261130</guid>
+<description>
+<![CDATA[<div style="float:left; padding-right: 10px;"><img src="https://www.inovacaotecnologica.com.br/noticias/mini/010115261130-mini-biodiesel-cafe.jpg"></div>
+Cientistas descobriram uma maneira surpreendentemente simples de transformar resíduos de café em biocombustível. ]]>
+</description>
+<pubDate>Mon, 30 Nov 2026 06:20:55 -0300</pubDate>
+</item>
+<item>
+<title>Apagando estrelas para enxergar seus planetas</title>
+<link>https://www.inovacaotecnologica.com.br/noticias/noticia.php?artigo=apagando-estrelas-encontrar-exoplanetas&amp;id=010130261130</link>
+<guid isPermaLink='true'>https://www.inovacaotecnologica.com.br/noticias/noticia.php?artigo=apagando-estrelas-encontrar-exoplanetas&amp;id=010130261130</guid>
+<description>
+<![CDATA[<div style="float:left; padding-right: 10px;"><img src="https://www.inovacaotecnologica.com.br/noticias/mini/010130261130-mini-apagando-estrelas-1.jpg"></div>
+Uma técnica com potencial verdadeiramente revolucionário pega imagens de arquivo dos telescópios e faz exoplanetas ocultos surgirem da escuridão. ]]>
+</description>
+<pubDate>Mon, 30 Nov 2026 06:20:30 -0300</pubDate>
+</item>
+<item>
+<title>Físicos acessam magnetismo do núcleo de um único átomo</title>
+<link>https://www.inovacaotecnologica.com.br/noticias/noticia.php?artigo=magnetismo-nucleo-unico-atomo&amp;id=010110261130</link>
+<guid isPermaLink='true'>https://www.inovacaotecnologica.com.br/noticias/noticia.php?artigo=magnetismo-nucleo-unico-atomo&amp;id=010110261130</guid>
+<description>
+<![CDATA[<div style="float:left; padding-right: 10px;"><img src="https://www.inovacaotecnologica.com.br/noticias/mini/010110261130-mini-controle-spin-atomico.jpg"></div>
+Contrariando todas as expectativas, físicos conseguiram controlar o núcleo magnético de um único átomo, um salto para as tecnologias quânticas. ]]>
+</description>
+<pubDate>Mon, 30 Nov 2026 06:20:19 -0300</pubDate>
+</item>
+</channel>
+</rss>

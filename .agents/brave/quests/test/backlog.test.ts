@@ -1,7 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  agoLabel,
   asQuest,
+  deletedQueue,
   eligibleItems,
   formatElapsed,
   localDate,
@@ -274,5 +276,21 @@ describe('pickVideos', () => {
     assert.deepEqual(pickVideos(noLong, TODAY, 0).map((v) => bucket(v.id)), ['s', 's', 'm', 'm', 'm', 'm']);
     const onlyShort = videos.filter((v) => bucket(v.id) === 's');
     assert.equal(pickVideos(onlyShort, TODAY, 0).length, 4);
+  });
+});
+
+describe('deleted groups', () => {
+  const deleted = (id: string, since: string) => item(id, '2026-10-01T00:00:00Z', { deleted: { tabs: 2, since } });
+  it('never become cards, and wait apart, oldest deletion first', () => {
+    const items = [item('plain', '2026-10-01T00:00:00Z'), deleted('late', '2026-11-29T10:00:00.000Z'), deleted('early', '2026-11-28T10:00:00.000Z')];
+    assert.deepEqual(ids(eligibleItems(items, TODAY)), ['plain']);
+    assert.deepEqual(ids(deletedQueue(items)), ['early', 'late']);
+  });
+  it('say how long ago they went', () => {
+    const now = new Date('2026-11-29T12:00:00Z');
+    assert.deepEqual(
+      ['2026-11-29T11:59:30Z', '2026-11-29T11:55:00Z', '2026-11-29T09:00:00Z', '2026-11-28T11:00:00Z', '2026-11-20T12:00:00Z'].map((iso) => agoLabel(iso, now)),
+      ['agora', 'há 5 min', 'há 3 h', 'há 1 dia', 'há 9 dias']
+    );
   });
 });

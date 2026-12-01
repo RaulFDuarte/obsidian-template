@@ -85,3 +85,16 @@ export function pickVideos(videos: readonly Video[], today: string, turn: number
     .sort((a, b) => a.seconds - b.seconds || a.video.id.localeCompare(b.video.id))
     .map(({ video }) => video);
 }
+
+/** The column never shows more than this many videos, followed ones included. */
+export const MAX_VIDEOS = 6;
+
+/**
+ * Makes room for the followed channels' videos without growing the list:
+ * each one takes the place of the first common video of the pick (the
+ * shortest), so the column stays at 6. With 6 or more followed videos,
+ * there is no common one left.
+ */
+export function makeRoomForFollowed(picked: readonly Video[], followedCount: number): Video[] {
+  return picked.slice(Math.min(followedCount, MAX_VIDEOS), MAX_VIDEOS);
+}

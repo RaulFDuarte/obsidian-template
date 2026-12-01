@@ -128,33 +128,17 @@
   color: var(--ink-muted);
 }
 
-/* Day picker (D): today and the next 6 days, ←/→ and Enter. */
-.backlog__picker {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-  padding: 0 1.1rem 0.75rem;
+/* Shift+→: the card waits here, dimmed and dashed, while its ghost walks the calendar. */
+.backlog__card--placing {
+  opacity: 0.45;
+  outline: 1px dashed color-mix(in srgb, var(--accent-main) 80%, transparent);
+  outline-offset: 2px;
 }
 
-.backlog__day {
-  font-family: var(--font-mono);
-  font-size: 0.7rem;
-  padding: 0.3rem 0.6rem;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--ink-muted) 50%, transparent);
-  background: transparent;
-  color: var(--ink-muted);
-  cursor: pointer;
-}
-
-.backlog__day:hover,
-.backlog__day--chosen {
-  border-color: var(--accent-main);
-  color: var(--ink);
-}
-
-.backlog__day--chosen {
-  background: color-mix(in srgb, var(--accent-main) 22%, transparent);
+/* The selected card grows: its whole title, then the sub-items (CardDetails). */
+.backlog__card--selected .backlog__title,
+.backlog__card--selected .backlog__motivation {
+  white-space: normal;
 }
 
 .backlog__has-notes {
@@ -345,4 +329,75 @@
 
 .backlog__delta--same {
   color: var(--ink-muted);
+}
+
+/* --- N: a new note right under the card's notes (groups only). */
+.backlog__note-new {
+  padding: 0 1.1rem 0.9rem;
+}
+
+.backlog__note-hint {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--ink-muted);
+}
+
+/* --- A group deleted in Brave, asked about on top of the column: a dashed
+   amber border, apart from every other card, so it can't pass unnoticed. */
+.backlog__deleted {
+  --amber: #f0a03c;
+  width: 100%;
+  margin-top: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.7rem 1.1rem 0.8rem;
+  border-radius: 0.75rem;
+  border: 1.5px dashed var(--amber);
+  background: color-mix(in srgb, var(--amber) 8%, var(--surface));
+  text-align: left;
+}
+
+.backlog__deleted--selected {
+  outline: 2px solid var(--selection);
+  outline-offset: 2px;
+}
+
+.backlog__deleted-label {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  letter-spacing: 0.08em;
+  color: var(--amber);
+}
+
+.backlog__deleted-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.25rem;
+}
+
+.backlog__deleted-actions button {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  letter-spacing: 0.03em;
+  padding: 0.25rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--amber) 55%, transparent);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.backlog__deleted-actions button:hover,
+.backlog__deleted-actions button:focus-visible {
+  background: color-mix(in srgb, var(--amber) 18%, transparent);
+  outline: none;
+}
+
+/* The box sits right under the deleted group: one gap, not two. */
+.backlog__deleted + .backlog__box,
+.backlog__deleted + .backlog__cards {
+  margin-top: 0.5rem;
 }

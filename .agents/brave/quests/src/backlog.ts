@@ -40,6 +40,16 @@ export interface BacklogItem {
   priority: number;
   /** Free-text notes the user jotted while working on it, oldest first. */
   notes: BacklogNote[];
+  /** The tab group was deleted in Brave and waits for the user's call
+   * (done, reopen, keep as a mission): its task is `[/]` meanwhile. */
+  deleted?: DeletedGroup;
+}
+
+export interface DeletedGroup {
+  /** Tabs the note still keeps (they come back on reopen). */
+  tabs: number;
+  /** ISO 8601 — when the service saw the group gone. */
+  since: string;
 }
 
 export interface BacklogNote {
@@ -147,9 +157,27 @@ export function nextPostpone(
   return { reviewOn: addDays(today, step), postponeCount: item.postponeCount + 1 };
 }
 
-/** Items that may show up today: never postponed, or postponed until today or earlier. */
+/** Items that may show up today: never postponed, or postponed until today
+ * or earlier. A deleted group isn't a card: it waits apart (deletedQueue). */
 export function eligibleItems(items: readonly BacklogItem[], today: string): BacklogItem[] {
-  return items.filter((item) => item.reviewOn === undefined || item.reviewOn <= today);
+  return items.filter((item) => item.deleted === undefined && (item.reviewOn === undefined || item.reviewOn <= today));
+}
+
+/** Groups deleted in Brave waiting for the user's call, the oldest deletion
+ * first: the column asks about one at a time. */
+export function deletedQueue(items: readonly BacklogItem[]): BacklogItem[] {
+  return items.filter((item) => item.deleted !== undefined).sort((a, b) => a.deleted!.since.localeCompare(b.deleted!.since));
+}
+
+/** "agora", "há 5 min", "há 3 h", "há 2 dias": how long ago, for a moment like a deletion. */
+export function agoLabel(iso: string, now: Date): string {
+  const minutes = Math.floor((now.getTime() - new Date(iso).getTime()) / 60000);
+  if (minutes < 1) return 'agora';
+  if (minutes < 60) return `há ${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `há ${hours} h`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? 'há 1 dia' : `há ${days} dias`;
 }
 
 /** Whole days since `iso`, as fractional days (selection only compares them). */

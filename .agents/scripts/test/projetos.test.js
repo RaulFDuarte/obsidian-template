@@ -2,7 +2,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { analisar, serializar, arquivar, contarArquivaveis, contarAtrasadas, diasCheios, missoes, agendarTarefa, concluirTarefaId, tarefaParaGrupo } = require('../projetos.js');
+const { analisar, serializar, arquivar, contarArquivaveis, contarAtrasadas, diasCheios, missoes, agendarTarefa, concluirTarefaId, tarefaParaGrupo, grupoParaTarefa, textoTarefa } = require('../projetos.js');
 
 const PROJ = [
 	'### 📋️ Sem Categoria',
@@ -144,4 +144,21 @@ test('missoes: agendar, concluir e virar grupo mudam só a linha da tarefa, por 
 	assert.ok(concluirTarefaId(PROJ, t.id, '2026-11-30').includes(`- [x] solta aberta 🆔 ${t.id} ✅ 2026-11-30`));
 	assert.ok(tarefaParaGrupo(PROJ, t.id, 'P/B', 'solta aberta').includes(`- [ ] [[P/B/solta aberta|solta aberta]] 🆔 ${t.id}`));
 	assert.equal(agendarTarefa(PROJ, 'zzzzzz', '2026-12-05'), null);
+});
+
+test('missoes: virar grupo e desfazer devolve a tarefa de antes, com 🆔 e as datas de agora', () => {
+	const proj = '## 🏠 Casa\n\t- [ ] Ler [[Livro]] #leitura ⏫ ➕ 2026-11-10 📅 2026-12-20\n- [ ] outra\n';
+	const [t] = missoes(proj).datadas.filter((x) => x.titulo.startsWith('Ler'));
+	const texto = textoTarefa(proj, t.id);
+	assert.equal(texto, 'Ler [[Livro]] #leitura ⏫ ➕ 2026-11-10 📅 2026-12-20');
+	const grupo = tarefaParaGrupo(proj, t.id, 'Prática/Tarefas/Brave', 'Ler Livro');
+	assert.ok(grupo.includes(`\t- [ ] [[Prática/Tarefas/Brave/Ler Livro|Ler Livro]] ⏫ ➕ 2026-11-10 📅 2026-12-20 🆔 ${t.id}`));
+	const volta = grupoParaTarefa(grupo, 'Ler Livro', texto);
+	assert.equal(volta, `## 🏠 Casa\n\t- [ ] Ler [[Livro]] #leitura ⏫ ➕ 2026-11-10 🆔 ${t.id} 📅 2026-12-20\n- [ ] outra\n`);
+	assert.equal(missoes(volta).semData.find((x) => x.titulo.startsWith('Ler')), undefined); // tem 📅: volta para a agenda
+	// Agendado depois de virar grupo: a data nova fica; sem texto guardado, a tarefa leva o nome da nota.
+	const agendado = grupo.replace('📅 2026-12-20', '⏳ 2026-12-03');
+	assert.ok(grupoParaTarefa(agendado, 'Ler Livro', null).includes(`\t- [ ] Ler Livro ⏫ ➕ 2026-11-10 🆔 ${t.id} ⏳ 2026-12-03`));
+	assert.equal(grupoParaTarefa(grupo, 'Outro', texto), null);
+	assert.equal(textoTarefa(proj, 'zzzzzz'), null);
 });

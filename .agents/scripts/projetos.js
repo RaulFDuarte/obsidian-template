@@ -303,8 +303,9 @@ const categoria = (titulo) => {
 };
 
 /**
- * Visita cada tarefa (nó com checkbox) com o id, a seção e os ancestrais. O id é o 🆔 da linha ou um hash
- * da seção, dos ancestrais e do texto; textos iguais no mesmo lugar ganham sufixo pela ordem.
+ * Visita cada tarefa (nó com checkbox) com o id, a seção, os ancestrais e a lista que a contém. O id é o 🆔
+ * da linha ou um hash da seção, dos ancestrais e do texto; textos iguais no mesmo lugar ganham sufixo pela
+ * ordem. Devolve a árvore visitada (a de `analisar`), para quem mudou nós serializar.
  */
 function cadaTarefa(projetos, fn) {
 	const vistos = new Map();
@@ -319,7 +320,7 @@ function cadaTarefa(projetos, fn) {
 	const visita = (nos, secao, ancestrais) => {
 		for (const n of nos) {
 			if (n.tipo !== 'item') continue;
-			if (status(n) !== null) fn(n, idDe(n, secao, ancestrais), secao, ancestrais);
+			if (status(n) !== null) fn(n, idDe(n, secao, ancestrais), secao, ancestrais, nos);
 			visita(n.filhos, secao, status(n) === null ? ancestrais : [...ancestrais, n]);
 		}
 	};
@@ -386,12 +387,43 @@ const agendarGrupo = (projetos, nome, data) => mudarTarefaOnde(projetos, (n) => 
 const concluirTarefaId = (projetos, id, hoje) =>
 	mudarTarefa(projetos, id, (l) => `${l.replace(/^(\s*[-*+] )\[.\]/, '$1[x]').replace(/\s+$/, '')} ✅ ${hoje}`);
 
+/** Texto da linha da tarefa `id` depois do checkbox (com datas, 🆔 e tudo), ou null. Para desfazer o grupo depois. */
+function textoTarefa(projetos, id) {
+	let texto = null;
+	cadaTarefa(projetos, (n, idN) => {
+		if (texto === null && idN === id) texto = n.linhas[0].replace(/^\s*[-*+] \[.\] /, '');
+	});
+	return texto;
+}
+
+// Marcas que a linha do grupo herda da tarefa: 🆔, criação, prioridade e as datas.
+const RE_MARCAS = /(?:🆔|➕|🔺|⏫|🔼|🔽|⏬|⏳|📅)\s*[\w-]*/gu;
+const RE_DATAS = /\s*(?:⏳|📅)\s*\d{4}-\d{2}-\d{2}/gu;
+
 /** A tarefa vira a de um grupo do Brave: o texto dá lugar ao link da nota (o texto vai para a nota). */
 const tarefaParaGrupo = (projetos, id, pasta, nome) =>
 	mudarTarefa(projetos, id, (l) => {
 		const m = l.match(/^(\s*[-*+] \[.\] )/);
-		const resto = [...l.matchAll(/(?:🆔|➕|🔺|⏫|🔼|🔽|⏬)\s*[\w-]*/gu)].map((x) => x[0].trim()).join(' ');
+		const resto = [...l.matchAll(RE_MARCAS)].map((x) => x[0].trim()).join(' ');
 		return `${m[1]}[[${pasta}/${nome}|${nome}]]${resto ? ` ${resto}` : ''}`;
 	});
 
-module.exports = { analisar, serializar, arquivar, contarArquivaveis, contarAtrasadas, diasCheios, missoes, agendarTarefa, agendarGrupo, concluirTarefaId, tarefaParaGrupo, PASTA_VIVA };
+/**
+ * O contrário de tarefaParaGrupo: a linha aberta do grupo `nome` volta a ser a tarefa `texto` (o de antes,
+ * guardado na nota). Mantém o status, o 🆔 e as datas ⏳/📅 de agora (o grupo pode ter sido agendado depois).
+ * Sem `texto`, a tarefa leva o nome da nota e as marcas da linha. Devolve o Projetos novo, ou null se a linha não existe.
+ */
+const grupoParaTarefa = (projetos, nome, texto) =>
+	mudarTarefaOnde(projetos, (n) => aberta(status(n)) && n.linhas[0].match(RE_GRUPO)?.[1] === nome, (l) => {
+		const m = l.match(/^(\s*[-*+] \[.\] )/);
+		const id = l.match(RE_ID)?.[0];
+		const datas = l.match(RE_DATAS)?.map((d) => d.trim()) ?? [];
+		const marcas = [...l.matchAll(RE_MARCAS)].map((x) => x[0].trim()).filter((x) => !/^(?:⏳|📅|🆔)/u.test(x));
+		let corpo = (texto ?? [nome, ...marcas].join(' ')).replace(RE_DATAS, '').replace(/\s+$/, '');
+		if (id && !RE_ID.test(corpo)) corpo += ` ${id}`;
+		return [m[1] + corpo, ...datas].join(' ');
+	});
+
+module.exports = {
+	analisar, serializar, cadaTarefa, mudarTarefa, tituloTarefa, posicaoFinal, linhasDoNo, statusDo: status, RE_GRUPO,
+	arquivar, contarArquivaveis, contarAtrasadas, diasCheios, missoes, agendarTarefa, agendarGrupo, concluirTarefaId, tarefaParaGrupo, grupoParaTarefa, textoTarefa, PASTA_VIVA };

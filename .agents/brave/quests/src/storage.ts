@@ -47,6 +47,26 @@ export function saveRankedToday(today: string, ids: ReadonlySet<string>): void {
   }
 }
 
+const CALENDAR_VIEW_KEY = 'quests-app:calendar-view:v1';
+
+/** Hoje's view (dia, semana, mês) as last left: the next new tab opens in it. */
+export function loadCalendarView<T extends string>(views: readonly T[], fallback: T): T {
+  try {
+    const saved = localStorage.getItem(CALENDAR_VIEW_KEY) as T | null;
+    return saved !== null && views.includes(saved) ? saved : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveCalendarView(view: string): void {
+  try {
+    localStorage.setItem(CALENDAR_VIEW_KEY, view);
+  } catch {
+    // ignore: the next tab opens in the day view
+  }
+}
+
 const DAILY_TURN_KEY = 'quests-app:daily-turn:v1';
 
 /** Which of the day's reads opens expanded on this new tab: each new tab
