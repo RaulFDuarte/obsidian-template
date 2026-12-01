@@ -1,6 +1,37 @@
 .focus-screen__note {
+  position: relative;
   width: 100%;
   max-width: 22rem;
+}
+
+.focus-screen__note .note-input__field {
+  padding-right: 2.75rem;
+}
+
+.focus-screen__note--selected .note-input__field {
+  outline: 2px solid var(--selection);
+  outline-offset: 2px;
+}
+
+.focus-screen__note-kbd {
+  position: absolute;
+  top: 0.72rem;
+  right: 0.85rem;
+  min-width: 1.4rem;
+  padding: 0.1rem 0.35rem;
+  border: 1px solid rgb(255 255 255 / 22%);
+  border-bottom-width: 2px;
+  border-radius: 0.3rem;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  line-height: 1.2;
+  text-align: center;
+  color: var(--ink-muted);
+  pointer-events: none;
+}
+
+.focus-screen__note:focus-within .focus-screen__note-kbd {
+  opacity: 0;
 }
 
 .focus-screen__keys {

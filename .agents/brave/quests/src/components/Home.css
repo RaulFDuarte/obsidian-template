@@ -71,6 +71,8 @@
   z-index: 10;
   top: -0.75rem;
   width: max(calc(100% + 1.5rem), 26rem);
+  max-height: calc(100vh - 9.5rem);
+  overflow-y: auto;
   padding: 0.75rem;
   border-radius: 1rem;
   background: var(--surface-solid);
@@ -78,6 +80,14 @@
   box-shadow: 0 1.5rem 4rem rgb(0 0 0 / 55%);
   isolation: isolate;
   animation: expand-in 160ms ease-out;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 14%) transparent;
+}
+
+/* Do dia: expand up to 66% of the viewport width so focused cards fit without scrolling. */
+[data-section='dodia'] .mosaic__expanded,
+[data-section='dodia'] .one-thing__expanded {
+  width: max(calc(100% + 1.5rem), min(66vw, calc(100vw - 5rem)));
 }
 
 .mosaic__expanded--left {

@@ -11,6 +11,30 @@ const NARROW = 2;
 /** Room left beside a section scrolled into view, in px: the mosaic's side padding (2.5rem), so the
  * first and last sections land exactly where they sit when the row isn't scrolled. */
 const SCROLL_MARGIN = 40;
+/** Breathing room above/below a vertically scrolled focused item, in px. */
+const VERTICAL_SCROLL_MARGIN = 16;
+/** Any focused item across Missões, Do dia, Hoje (day/week/month/ghost) and YouTube. */
+const SELECTED_SELECTOR = [
+  '.backlog__card--selected',
+  '.backlog__deleted--selected',
+  '.daily__read--selected',
+  '.today__row--selected',
+  '.cal-item--selected',
+  '.cal-item--ghost',
+  '.week-grid__slot--selected',
+  '.week-grid__slot--ghost',
+  '.month__day--cursor',
+  '.watch-later__video--selected',
+].join(', ');
+const TITLE_SELECTOR = '.calendar__header, .section-label';
+
+/** Scrolls `scroller` vertically only as much as needed so `target` stays in view (or down-only on mouse hover). */
+function scrollIntoContainer(scroller: HTMLElement, target: HTMLElement, bothWays: boolean) {
+  const view = scroller.getBoundingClientRect();
+  const rect = target.getBoundingClientRect();
+  const delta = minimalScroll(view.top, view.bottom, rect.top, rect.bottom, VERTICAL_SCROLL_MARGIN);
+  if (delta > 0 || (bothWays && delta < 0)) scroller.scrollTop += delta;
+}
 
 interface HomeProps {
   /** Active sections, in the config's order, with their width in columns (a column is 1/12 of the page). */
@@ -80,11 +104,13 @@ export function Home(props: HomeProps) {
   // appears must not grab the focus (and expand it) when the page opens.
   const [mouseMoved, setMouseMoved] = useState(false);
   useEffect(() => {
-    if (mouseMoved) return;
-    const onMove = () => setMouseMoved(true);
-    window.addEventListener('mousemove', onMove, { once: true });
+    const onMove = () => {
+      lastInput.current = 'mouse';
+      setMouseMoved(true);
+    };
+    window.addEventListener('mousemove', onMove);
     return () => window.removeEventListener('mousemove', onMove);
-  }, [mouseMoved]);
+  }, []);
   const hover = (target: Area) => () => mouseMoved && target !== current && goTo(target);
 
   // The mode can change under the page (a focus starts or ends, a block's window opens):
@@ -111,6 +137,9 @@ export function Home(props: HomeProps) {
 
   /** Set by the keyboard: the next layout scrolls the active section into view. */
   const scrollWanted = useRef(false);
+  /** Tracks whether the last interaction was keyboard or mouse (mouse only scrolls down when cut off at the bottom). */
+  const lastInput = useRef<'keyboard' | 'mouse'>('keyboard');
+  const homeRef = useRef<HTMLDivElement>(null);
 
   const goTo = (target: Area) => {
     setArea(target);
@@ -134,6 +163,10 @@ export function Home(props: HomeProps) {
 
   const command = (cmd: HomeCommand) => {
     scrollWanted.current = true;
+    if (cmd === 'up' || cmd === 'down' || cmd === 'left' || cmd === 'right') {
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && focused.closest('button, a')) focused.blur();
+    }
     if (current === 'top') {
       if (top.command(cmd)) return;
       if (cmd === 'down' || cmd === 'back') goTo(belowTop);
@@ -207,11 +240,13 @@ export function Home(props: HomeProps) {
       if (!modal && top.shortcut(event)) return event.preventDefault();
       const action = modal ? undefined : globalFor(event);
       if (action) {
+        lastInput.current = 'keyboard';
         event.preventDefault();
         return global(action);
       }
       const cmd = commandFor(event);
       if (cmd === undefined) return;
+      lastInput.current = 'keyboard';
       event.preventDefault();
       command(cmd);
     };
@@ -253,6 +288,59 @@ export function Home(props: HomeProps) {
     if (delta !== 0) mosaic.scrollLeft += delta;
   });
 
+  // --- keep the focused item vertically in view (keyboard both ways, mouse down-only) ---
+
+  const lastFocused = useRef<HTMLElement | null>(null);
+  const focusObserver = useRef<ResizeObserver | null>(null);
+  useLayoutEffect(() => {
+    const root = homeRef.current;
+    if (!root || current === 'top' || current === 'center') {
+      lastFocused.current = null;
+      focusObserver.current?.disconnect();
+      return;
+    }
+    const selector = onTitle ? TITLE_SELECTOR : SELECTED_SELECTOR;
+    let scroller: HTMLElement | null = null;
+    let scope: HTMLElement | null = null;
+    let mosaicForPanel: HTMLElement | null = null;
+    let panelInMosaic: HTMLElement | null = null;
+    if (mode === 'E') {
+      const mosaic = mosaicRef.current;
+      const cell = mosaic?.querySelector<HTMLElement>(`[data-section="${current}"]`) ?? null;
+      const panel = expanded === current ? (cell?.querySelector<HTMLElement>('.mosaic__expanded') ?? null) : null;
+      mosaicForPanel = mosaic;
+      panelInMosaic = panel;
+      scroller = panel ?? mosaic;
+      scope = panel ?? cell;
+    } else if (expanded === current) {
+      scroller = root.querySelector<HTMLElement>(`.one-thing__slot[data-section="${current}"] .one-thing__expanded`);
+      scope = scroller;
+    }
+    const target = scope?.querySelector<HTMLElement>(selector) ?? null;
+    if (!scroller || !target) {
+      lastFocused.current = null;
+      focusObserver.current?.disconnect();
+      return;
+    }
+    if (target !== lastFocused.current) {
+      lastFocused.current = target;
+      const bothWays = lastInput.current === 'keyboard';
+      if (mosaicForPanel && panelInMosaic) scrollIntoContainer(mosaicForPanel, panelInMosaic, true);
+      scrollIntoContainer(scroller, target, bothWays);
+      focusObserver.current?.disconnect();
+      if (typeof ResizeObserver !== 'undefined') {
+        const container = scroller;
+        const observed = target;
+        const observer = new ResizeObserver(() => {
+          scrollIntoContainer(container, observed, false);
+        });
+        observer.observe(observed);
+        focusObserver.current = observer;
+      }
+    }
+  });
+  useEffect(() => () => focusObserver.current?.disconnect(), []);
+
   const legend: Legend =
     current === 'top'
       ? top.legend
@@ -278,7 +366,7 @@ export function Home(props: HomeProps) {
   return (
     <>
       {top.render(current === 'top')}
-      <div className={`home home--${mode}`}>
+      <div className={`home home--${mode}`} ref={homeRef}>
         {mode === 'E' ? (
           <main className="mosaic" ref={mosaicRef}>
             {sections.map(({ model, width }) => {

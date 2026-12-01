@@ -21,6 +21,11 @@ interface QuestScreenProps {
   /** Button labels, for flows where done/snooze/skip mean something more
    * specific (a focus session ends rather than "completes"). */
   labels?: { complete: string; snooze: string; skip: string };
+  /** Optional single-key hints shown on the buttons (focus mode: E, A, G). */
+  shortcuts?: { complete?: string; snooze?: string; skip?: string };
+  /** Keyboard-selected button index (0 = complete, 1 = snooze, 2 = skip), or -1. */
+  selected?: number;
+  onSelect?: (index: number) => void;
   /** Label above the title; by default the quest's type. */
   kicker?: string;
   /** Extra content below the buttons (focus mode: note field and key legend). */
@@ -54,6 +59,9 @@ export function QuestScreen({
   timer,
   notice,
   labels = DEFAULT_LABELS,
+  shortcuts,
+  selected = -1,
+  onSelect,
   kicker,
   children,
   onComplete,
@@ -92,14 +100,35 @@ export function QuestScreen({
       {motivationHint && <p className="quest-screen__motivation">{motivationHint}</p>}
 
       <div className="quest-screen__actions">
-        <button type="button" className="quest-screen__button quest-screen__button--primary" onClick={onComplete}>
-          {labels.complete}
+        <button
+          type="button"
+          className={`quest-screen__button quest-screen__button--primary${selected === 0 ? ' quest-screen__button--selected' : ''}`}
+          onClick={onComplete}
+          onMouseEnter={() => onSelect?.(0)}
+          onFocus={() => onSelect?.(0)}
+        >
+          <span>{labels.complete}</span>
+          {shortcuts?.complete && <kbd className="quest-screen__kbd">{shortcuts.complete}</kbd>}
         </button>
-        <button type="button" className="quest-screen__button" onClick={onSnooze}>
-          {labels.snooze}
+        <button
+          type="button"
+          className={`quest-screen__button${selected === 1 ? ' quest-screen__button--selected' : ''}`}
+          onClick={onSnooze}
+          onMouseEnter={() => onSelect?.(1)}
+          onFocus={() => onSelect?.(1)}
+        >
+          <span>{labels.snooze}</span>
+          {shortcuts?.snooze && <kbd className="quest-screen__kbd">{shortcuts.snooze}</kbd>}
         </button>
-        <button type="button" className="quest-screen__button quest-screen__button--ghost" onClick={onSkip}>
-          {labels.skip}
+        <button
+          type="button"
+          className={`quest-screen__button quest-screen__button--ghost${selected === 2 ? ' quest-screen__button--selected' : ''}`}
+          onClick={onSkip}
+          onMouseEnter={() => onSelect?.(2)}
+          onFocus={() => onSelect?.(2)}
+        >
+          <span>{labels.skip}</span>
+          {shortcuts?.skip && <kbd className="quest-screen__kbd">{shortcuts.skip}</kbd>}
         </button>
       </div>
 

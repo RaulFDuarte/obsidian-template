@@ -32,6 +32,8 @@ import type { Block, Quest } from './types.ts';
 type AppPhase = { kind: 'home' } | { kind: 'in-session'; blockId: string; session: ReturnType<typeof createQuestSession>; total: number };
 
 const FOCUS_LEGEND: Legend = [
+  [['↑', '↓'], 'escolher'],
+  [['Enter'], 'acionar'],
   [['E'], 'encerrar'],
   [['A'], 'adiar'],
   [['G'], 'ir para o grupo'],
@@ -71,7 +73,12 @@ export function App() {
   const { questsById } = routine;
   const [phase, setPhase] = useState<AppPhase>({ kind: 'home' });
   const [blockSelected, setBlockSelected] = useState(0);
+  const [focusSelected, setFocusSelected] = useState(0);
   const focus = useFocus(setNotice);
+  const focusId = focus.focus !== 'loading' ? focus.focus?.id : undefined;
+  useEffect(() => {
+    setFocusSelected(0);
+  }, [focusId]);
 
   const now = new Date();
   // D mode's block: the one whose window is on now, while it has quests left.
@@ -235,16 +242,23 @@ export function App() {
     // as loaded), so a neglected group still shows its why.
     const motivationHint = item ? neglectMotivation(quest, new Date(current.startedAt)) : undefined;
     const postpone = () => focus.actions.postpone(item !== undefined && isHighPriority(item, missions.all));
+    const focusNote = () => {
+      setFocusSelected(3);
+      noteRef.current?.focus();
+    };
+    const focusActions = [focus.actions.end, postpone, focus.actions.goToGroup, focusNote] as const;
     center = {
       kind: 'focus',
-      count: 0,
-      selected: 0,
-      select: () => {},
-      render: () => (
+      count: focusActions.length,
+      selected: focusSelected,
+      select: setFocusSelected,
+      render: (active) => (
         <FocusScreen
           quest={quest}
           startedAt={current.startedAt}
           noteRef={noteRef}
+          selected={active ? focusSelected : -1}
+          onSelect={setFocusSelected}
           onEnd={focus.actions.end}
           onPostpone={postpone}
           onGoToGroup={focus.actions.goToGroup}
@@ -254,7 +268,11 @@ export function App() {
         />
       ),
       command: (cmd) => {
-        const action = { end: focus.actions.end, postpone, group: focus.actions.goToGroup, notes: () => noteRef.current?.focus() }[
+        if (cmd === 'open') {
+          focusActions[focusSelected]?.();
+          return true;
+        }
+        const action = { end: focus.actions.end, postpone, group: focus.actions.goToGroup, notes: focusNote }[
           cmd as 'end' | 'postpone' | 'group' | 'notes'
         ];
         action?.();

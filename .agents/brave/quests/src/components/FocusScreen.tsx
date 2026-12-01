@@ -10,6 +10,9 @@ interface FocusScreenProps {
   startedAt: string;
   motivationHint?: string;
   notice?: string;
+  /** Keyboard-selected control (0 = end, 1 = postpone, 2 = group, 3 = note), or -1 when inactive. */
+  selected?: number;
+  onSelect?: (index: number) => void;
   onEnd: () => void;
   onPostpone: () => void;
   onGoToGroup: () => void;
@@ -34,12 +37,28 @@ export function useElapsed(startedAt: string): string {
  * group, N write a note) come from the page (App.tsx's center model); in
  * the note field Enter saves and Esc leaves it.
  */
-export function FocusScreen({ quest, startedAt, motivationHint, notice, onEnd, onPostpone, onGoToGroup, onAddNote, noteRef }: FocusScreenProps) {
+export function FocusScreen({
+  quest,
+  startedAt,
+  motivationHint,
+  notice,
+  selected = -1,
+  onSelect,
+  onEnd,
+  onPostpone,
+  onGoToGroup,
+  onAddNote,
+  noteRef,
+}: FocusScreenProps) {
   const timer = useElapsed(startedAt);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.target === noteRef.current && event.key === 'Escape') noteRef.current?.blur();
+      if (event.target === noteRef.current && event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        noteRef.current?.blur();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -53,14 +72,24 @@ export function FocusScreen({ quest, startedAt, motivationHint, notice, onEnd, o
       total={1}
       timer={timer}
       labels={{ complete: 'Encerrar foco', snooze: 'Adiar', skip: 'Ir para o grupo' }}
+      shortcuts={{ complete: 'E', snooze: 'A', skip: 'G' }}
+      selected={selected}
+      {...(onSelect ? { onSelect } : {})}
       onComplete={onEnd}
       onSnooze={onPostpone}
       onSkip={onGoToGroup}
       {...(motivationHint ? { motivationHint } : {})}
       {...(notice ? { notice } : {})}
     >
-      <div className="focus-screen__note">
+      <div
+        className={`focus-screen__note${selected === 3 ? ' focus-screen__note--selected' : ''}`}
+        onMouseEnter={() => onSelect?.(3)}
+        onFocusCapture={() => onSelect?.(3)}
+      >
         <NoteInput ref={noteRef} onSave={onAddNote} />
+        <kbd className="focus-screen__note-kbd" aria-hidden="true">
+          N
+        </kbd>
       </div>
     </QuestScreen>
   );

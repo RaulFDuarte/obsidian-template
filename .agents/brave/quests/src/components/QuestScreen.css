@@ -84,10 +84,14 @@
 }
 
 .quest-screen__button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   font-family: var(--font-display);
   font-size: 1rem;
   font-weight: 500;
-  padding: 0.9rem 1.5rem;
+  padding: 0.9rem 2.75rem;
   border-radius: 0.75rem;
   border: 1px solid transparent;
   background: var(--surface);
@@ -100,9 +104,31 @@
   background: var(--surface-hover);
 }
 
-.quest-screen__button:focus-visible {
-  outline: 2px solid var(--accent-main);
+.quest-screen__button:focus-visible,
+.quest-screen__button--selected {
+  outline: 2px solid var(--selection);
   outline-offset: 2px;
+}
+
+.quest-screen__kbd {
+  position: absolute;
+  right: 0.85rem;
+  min-width: 1.4rem;
+  padding: 0.1rem 0.35rem;
+  border: 1px solid rgb(255 255 255 / 22%);
+  border-bottom-width: 2px;
+  border-radius: 0.3rem;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: center;
+  color: var(--ink-muted);
+}
+
+.quest-screen__button--primary .quest-screen__kbd {
+  border-color: rgb(18 20 31 / 35%);
+  color: var(--bg);
 }
 
 .quest-screen__button--primary {

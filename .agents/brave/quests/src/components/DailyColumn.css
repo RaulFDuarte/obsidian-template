@@ -87,12 +87,16 @@
   overflow: hidden;
 }
 
-/* With the keyboard (expanded over the neighbours), the whole text, scrolling inside when long. */
+/* With focus (expanded over the neighbours), grow up to 66% of the viewport so text fits without scrolling. */
 .daily--active .daily__summary {
   display: block;
-  max-height: 45vh;
+  font-size: 0.85rem;
+  line-height: 1.55;
+  max-height: 66vh;
   overflow-y: auto;
   padding-right: 0.3rem;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 18%) transparent;
 }
 
 /* Image on top, the full width of the card, then the text. */
