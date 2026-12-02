@@ -9,6 +9,7 @@
 !.agents/brave/quests/docs
 .claude
 .kiro
+AGENTS.md
 .obsidian
 .github
 .gitignore

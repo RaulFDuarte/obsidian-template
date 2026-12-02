@@ -2,8 +2,9 @@
   "weekStart": "mon",
   "workdays": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
   "agent": "claude",
+  "fallback": true,
   "jira": false,
-  "modelo": { "claude": "haiku", "kiro": "" },
+  "modelo": { "claude": "haiku", "kiro": "", "agy": "" },
   "brave": {
     "secoes": [
       { "id": "hoje", "ativa": true, "largura": 3 },

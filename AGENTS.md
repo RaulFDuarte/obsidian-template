@@ -1,0 +1,1 @@
+.agents/steering/obsidian-vault.md

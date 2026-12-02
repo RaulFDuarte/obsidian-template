@@ -75,4 +75,4 @@ This vault is the private repo (`origin`) with data. `upstream` is the **public*
 - **Deterministic vs semantic.** The wrapper (`.agents/scripts/`) does backups, locks, stashing, status and template upkeep; the agent does understanding, questions and decisions.
 - **No scaffolding while working.** Templates for capture exist only when the note is idle.
 - **Buttons only when there is work.** The `flow-inbox` plugin shows each button only when it applies (Caixa: triagem, and revisão semanal once a week; Projetos: arquivar concluídas; Painel: reagendar atrasadas, rebalancear dias cheios), each also a command with a hotkey. The counts come from the text Obsidian hands over when Projetos is saved: no polling.
-- **Headless for non-interactive skills.** Skills that ask nothing run headless (`claude -p` or `kiro-cli chat --no-interactive`, per `agent` in `.agents/flow.config.json`) through the same wrapper.
+- **Headless for non-interactive skills.** Skills that ask nothing run headless (`claude -p`, `kiro-cli chat --no-interactive`, or `agy -p`, per `agent` in `.agents/flow.config.json`) through the same wrapper.

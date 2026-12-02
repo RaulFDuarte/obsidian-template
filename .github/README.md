@@ -1,6 +1,6 @@
 # obsidian-template
 
-Vault do Obsidian para gestão pessoal de tarefas, com um agente de IA (Claude Code ou Kiro CLI) como parceiro: você despeja ideias soltas numa Caixa de Entrada, o agente triaga com você, organiza em projetos e agenda respeitando uma capacidade diária. Um calendário mostra tudo por mês, semana e dia.
+Vault do Obsidian para gestão pessoal de tarefas, com um agente de IA (Claude Code, Kiro CLI ou Antigravity CLI) como parceiro: você despeja ideias soltas numa Caixa de Entrada, o agente triaga com você, organiza em projetos e agenda respeitando uma capacidade diária. Um calendário mostra tudo por mês, semana e dia.
 
 Este repositório traz só os **mecanismos** (notas-núcleo vazias, plugins, estilos, skills do agente). Seus dados ficam num repo privado seu, que recebe atualizações daqui (ver [Mantendo seus dados privados](#mantendo-seus-dados-privados)).
 
@@ -21,7 +21,7 @@ Quando uma tarefa acumula muito contexto, ela vira uma nota própria em `Prátic
 
 ### O agente
 
-As regras do vault ficam em `.agents/steering/obsidian-vault.md` e as skills em `.agents/skills/` (`.claude/` e `.kiro/` são links simbólicos para lá, então os dois agentes leem o mesmo):
+As regras do vault ficam em `.agents/steering/obsidian-vault.md` e as skills em `.agents/skills/` (`.claude/` e `.kiro/` são links simbólicos para lá, `AGENTS.md` aponta para as regras e o `agy` lê `.agents/skills/` e `AGENTS.md` diretamente):
 
 - **processar-inbox** - triagem da Caixa de Entrada em rodadas de perguntas: o que é tarefa, de qual épico, quando, o que vira lembrete ou nota própria.
 - **agendamento-dinamico** - agenda e reagenda mantendo cada dia dentro da capacidade (3 tarefas médias, ou 1 pesada + 2 leves), empurrando `⏳` em cascata sem nunca furar um `📅`.
@@ -48,7 +48,7 @@ As contagens são refeitas só quando o Projetos é salvo, a partir do texto que
 ## Requisitos
 
 - [Obsidian](https://obsidian.md) (desktop).
-- Um agente: [Claude Code](https://claude.com/claude-code) (`claude`) ou [Kiro CLI](https://kiro.dev) (`kiro-cli`), autenticado.
+- Um agente: [Claude Code](https://claude.com/claude-code) (`claude`), [Kiro CLI](https://kiro.dev) (`kiro-cli`) ou [Antigravity CLI](https://antigravity.google) (`agy`), autenticado.
 - Para o botão de triagem: Linux com `bash`, `python3` e `flock` (`notify-send` opcional, para notificações).
 
 ## Instalação
@@ -57,7 +57,7 @@ As contagens são refeitas só quando o Projetos é salvo, a partir do texto que
 2. Configurações → Plugins da comunidade: confie no vault e confira que estão ativos Tasks, Dataview, Flow Inbox, Git e Markdown Minimap.
 3. Configurações → Aparência → Snippets CSS: ative `calendario-tarefas` e `task-toolbar-modern`.
 4. Ajuste `.agents/flow.config.json`:
-   - `agent`: `claude` ou `kiro`; `modelo`: modelo por agente (vazio = padrão).
+   - `agent`: `claude`, `kiro` ou `agy`; `modelo`: modelo por agente (vazio = padrão).
    - `workdays` e `weekStart`: dias que contam para a capacidade.
    - `jira`: `true` só se usar a integração com Jira.
 5. Troque os exemplos de `Prática/Projetos.md` pelas suas áreas e épicos.
