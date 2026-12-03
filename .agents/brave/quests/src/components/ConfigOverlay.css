@@ -10,8 +10,8 @@
 .config__veil {
   position: absolute;
   inset: 0;
-  background: rgb(8 6 28 / 45%);
-  backdrop-filter: blur(8px);
+  background: var(--scrim-45);
+  backdrop-filter: blur(var(--blur-md));
 }
 
 .config__panel {
@@ -20,10 +20,10 @@
   max-height: calc(100vh - 4rem);
   display: flex;
   flex-direction: column;
-  border-radius: 1rem;
+  border-radius: var(--radius-100);
   background: var(--surface-raised);
-  border: 1px solid rgb(255 255 255 / 10%);
-  box-shadow: 0 2rem 5rem rgb(0 0 0 / 50%);
+  border: 1px solid var(--tint-10);
+  box-shadow: var(--shadow-panel);
 }
 
 .config__header {
@@ -57,7 +57,7 @@
   font-family: var(--font-mono);
   font-size: 0.65rem;
   letter-spacing: 0.2em;
-  color: var(--accent-side);
+  color: var(--color-accent);
 }
 
 .config__hint {
@@ -79,7 +79,7 @@
   gap: 0.75rem;
   padding: 0.35rem 0.6rem;
   border: none;
-  border-radius: 0.6rem;
+  border-radius: var(--radius-60);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -157,7 +157,7 @@
   width: 2.1rem;
   height: 1.2rem;
   padding: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--ink-muted);
   background: transparent;
   cursor: pointer;
@@ -169,19 +169,19 @@
   left: 0.15rem;
   width: 0.8rem;
   height: 0.8rem;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--ink-muted);
-  transition: transform 150ms ease, background-color 150ms ease;
+  transition: transform var(--dur-150) var(--ease), background-color var(--dur-150) var(--ease);
 }
 
 .config__switch--on {
-  border-color: var(--accent-side);
-  background: color-mix(in srgb, var(--accent-side) 25%, transparent);
+  border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 25%, transparent);
 }
 
 .config__switch--on span {
   transform: translateX(0.9rem);
-  background: var(--accent-side);
+  background: var(--color-accent);
 }
 
 .config__width {
@@ -198,12 +198,12 @@
 
 .config__bar span {
   height: 0.85rem;
-  border-radius: 0.2rem;
-  background: rgb(255 255 255 / 10%);
+  border-radius: var(--radius-20);
+  background: var(--tint-10);
 }
 
 .config__bar .config__bar-on {
-  background: var(--accent-side);
+  background: var(--color-accent);
 }
 
 .config__step,
@@ -211,7 +211,7 @@
   border: 1px solid var(--ink-muted);
   background: transparent;
   color: var(--ink-muted);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-family: var(--font-mono);
   font-size: 0.68rem;
   padding: 0.15rem 0.55rem;
@@ -250,31 +250,31 @@
 
 .config__field input {
   padding: 0.55rem 0.7rem;
-  border-radius: 0.5rem;
-  border: 1px solid rgb(255 255 255 / 18%);
-  background: rgb(0 0 0 / 25%);
+  border-radius: var(--radius-50);
+  border: 1px solid var(--tint-18);
+  background: var(--shade-25);
   color: var(--ink);
   font-family: var(--font-display);
   font-size: 0.92rem;
 }
 
 .config__field input:focus {
-  outline: 2px solid var(--accent-side);
+  outline: 2px solid var(--color-accent);
   outline-offset: 0;
 }
 
 .config__error {
   margin: 0;
   font-size: 0.8rem;
-  color: var(--accent-down);
+  color: var(--color-late);
 }
 
 .config__submit {
   align-self: flex-end;
   padding: 0.45rem 1rem;
   border: none;
-  border-radius: 0.6rem;
-  background: var(--accent-side);
+  border-radius: var(--radius-60);
+  background: var(--color-accent);
   color: var(--bg);
   font: inherit;
   font-weight: 500;
@@ -287,17 +287,54 @@
   justify-content: space-between;
   gap: 1rem;
   padding: 0.8rem 1.4rem 1rem;
-  border-top: 1px solid rgb(255 255 255 / 8%);
+  border-top: 1px solid var(--tint-8);
 }
 
+/* Always two lines tall (each entry is one fixed-height line, kbd included), whatever the legend of the row in focus: the panel never resizes when the selection moves. */
 .config__keys {
   margin: 0;
   display: flex;
   flex-wrap: wrap;
+  align-content: flex-start;
   gap: 0.4rem 1rem;
+  height: 3.2rem;
   font-family: var(--font-mono);
   font-size: 0.68rem;
+  line-height: 1.2;
   color: var(--ink-muted);
+}
+
+.config__keys > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  height: 1.4rem;
+}
+
+/* Do dia's three-state switch: off, fixed, rotating. */
+.config__state {
+  flex: none;
+  width: 4.6rem;
+  padding: 0.15rem 0;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--ink-muted);
+  background: transparent;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  text-align: center;
+  cursor: pointer;
+}
+
+.config__state--fixed {
+  border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 25%, transparent);
+  color: var(--ink);
+}
+
+.config__state--rotating {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
 }
 
 .config__value--number {
@@ -339,5 +376,124 @@
   flex: none;
   font-family: var(--font-mono);
   font-size: 0.68rem;
-  color: var(--accent-side);
+  color: var(--color-accent);
+}
+
+.config__sync {
+  display: flex;
+  gap: 1rem;
+  align-items: flex-start;
+}
+
+.config__sync-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.config__sync-state {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 0.9rem;
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+.config__sync-state dt {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--ink-muted);
+}
+
+.config__sync-state dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Fixed size: the QR appears and disappears without the panel resizing. */
+.config__qr {
+  flex: none;
+  width: 9.5rem;
+  height: 9.5rem;
+  display: grid;
+  place-items: center;
+  padding: 0.5rem;
+  border-radius: var(--radius-60);
+  border: 1px dashed var(--tint-18);
+  font-size: 0.7rem;
+  text-align: center;
+  color: var(--ink-muted);
+}
+
+.config__qr img {
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-30);
+  image-rendering: pixelated;
+}
+
+/* Always one line tall, so a message never moves the buttons. */
+.config__sync-message {
+  min-height: 1.3em;
+}
+
+.config__sync-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.config__sync-actions .config__submit {
+  align-self: auto;
+}
+
+.config__secondary {
+  padding: 0.45rem 0.8rem;
+  border: 1px solid var(--tint-18);
+  border-radius: var(--radius-60);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.config__secondary:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.config__secondary:focus-visible,
+.config__submit:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* --- Tema: the presets as small swatches (page gradient with the accent), the current one outlined. */
+.config__swatches {
+  display: flex;
+  gap: 0.3rem;
+}
+
+.config__swatch {
+  display: inline-block;
+  width: 1.4rem;
+  height: 1.1rem;
+  border: 1px solid var(--tint-25);
+  border-radius: var(--radius-30);
+  transition: transform var(--dur-120) var(--ease);
+}
+
+.config__swatch--on {
+  outline: 2px solid var(--selection);
+  outline-offset: 2px;
+}
+
+.config__swatch--wide {
+  width: 3rem;
+  flex: none;
+  background-size: cover;
 }

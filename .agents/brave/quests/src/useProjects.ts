@@ -1,6 +1,6 @@
 /**
  * The missions of Projetos (fonte `projetos`), shared by Hoje's calendar and
- * the selected cards of Hoje and Missões, which grow to show a mission's
+ * the selected cards of Hoje and Tarefas, which grow to show a mission's
  * sub-items or, for a group, the first tabs its note keeps (fetched once per
  * note, when a card first asks).
  */
@@ -60,7 +60,7 @@ export function useProjects(enabled: boolean) {
     byGroup,
     /** By projetos id (Hoje's agenda and calendar). */
     detailsForMission: (id: string) => details(byId.get(id)),
-    /** A Missões card: a task by its id ("t-<id>"), a group by its title. */
+    /** A Tarefas card: a task by its id ("t-<id>"), a group by its title. */
     detailsForCard: (card: { id: string; kind?: 'task' | 'group' | undefined; title: string }) =>
       card.kind === 'task' ? details(byId.get(card.id.replace(/^t-/, ''))) : details(byGroup.get(card.title), card.title),
   } as const;

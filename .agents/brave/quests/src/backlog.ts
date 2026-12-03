@@ -158,9 +158,13 @@ export function nextPostpone(
 }
 
 /** Items that may show up today: never postponed, or postponed until today
- * or earlier. A deleted group isn't a card: it waits apart (deletedQueue). */
-export function eligibleItems(items: readonly BacklogItem[], today: string): BacklogItem[] {
-  return items.filter((item) => item.deleted === undefined && (item.reviewOn === undefined || item.reviewOn <= today));
+ * or earlier. A postpone with a time ("2026-12-05 14:30") waits for that time
+ * (`now`); a date alone is open from the start of the day. A deleted group
+ * isn't a card: it waits apart (deletedQueue). */
+export function eligibleItems(items: readonly BacklogItem[], today: string, now?: Date): BacklogItem[] {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const limit = now ? `${today} ${pad(now.getHours())}:${pad(now.getMinutes())}` : today;
+  return items.filter((item) => item.deleted === undefined && (item.reviewOn === undefined || item.reviewOn <= limit));
 }
 
 /** Groups deleted in Brave waiting for the user's call, the oldest deletion
@@ -207,7 +211,7 @@ export function rotateWindow<T>(ranked: readonly T[], turn: number, count: numbe
  * forever — and the first view of the day starts from the top.
  */
 export function pickBacklogCards(items: readonly BacklogItem[], today: string, turn: number, now: Date, count = 7): BacklogItem[] {
-  const ranked = eligibleItems(items, today).sort(
+  const ranked = eligibleItems(items, today, now).sort(
     (a, b) => selectionScore(b, now) - selectionScore(a, now) || a.title.localeCompare(b.title)
   );
   return rotateWindow(ranked, turn, count);

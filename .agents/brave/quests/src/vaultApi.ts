@@ -78,6 +78,8 @@ export interface Area {
   emoji?: string;
   missions: MissionChild[];
   counts: Counts;
+  /** Done tasks (the Arquivo's plus the ones still in the Projetos) over all of them, as the service counts. */
+  progress?: { done: number; total: number } | undefined;
 }
 
 export interface Projects {
@@ -123,6 +125,8 @@ interface WireArea {
   emoji: string | null;
   tarefas: WireChild[];
   contagens: WireCounts;
+  /** Concluídas (Arquivo + Projetos) sobre o total, contado pelo serviço. */
+  progresso?: { feitas: number; total: number };
 }
 
 const countsFromWire = (c: WireCounts): Counts => ({ total: c.total, done: c.feitas, open: c.abertas });
@@ -183,11 +187,14 @@ async function postJson<T>(path: string, body: unknown): Promise<{ status: numbe
 
 const OFFLINE = 'Serviço flow-brave fora do ar.';
 
-/** Every area with its missions, or undefined when the service can't be reached. */
-export async function fetchProjects(): Promise<Projects | undefined> {
-  const { body } = await getJson<{ versao: string; areas: WireArea[]; ordem?: Record<string, string[]> }>('/secao/projetos');
-  return (
-    body && {
+interface WireProjects {
+  versao: string;
+  areas: WireArea[];
+  ordem?: Record<string, string[]>;
+}
+
+const projectsFromWire = (body: WireProjects | undefined): Projects | undefined =>
+  body && {
       version: body.versao,
       order: body.ordem ?? {},
       areas: body.areas.map((area) => ({
@@ -196,14 +203,24 @@ export async function fetchProjects(): Promise<Projects | undefined> {
         name: area.nome,
         missions: area.tarefas.map(childFromWire),
         counts: countsFromWire(area.contagens),
+        ...(area.progresso ? { progress: area.progresso.total > 0 ? { done: area.progresso.feitas, total: area.progresso.total } : undefined } : {}),
         ...(area.emoji ? { emoji: area.emoji } : {}),
       })),
-    }
-  );
+    };
+
+/** Every area with its missions, or undefined when the service can't be reached. */
+export async function fetchProjects(): Promise<Projects | undefined> {
+  return projectsFromWire((await getJson<WireProjects>('/secao/projetos')).body);
+}
+
+/** The Arquivo: the finished projects, in the same shape as Projetos (read only here, apart from deleting). */
+export async function fetchArchive(): Promise<Projects | undefined> {
+  return projectsFromWire((await getJson<WireProjects>('/secao/projetos?arquivo=1')).body);
 }
 
 export type MissionResult =
-  | { ok: true; id: string; mission?: Mission }
+  /** `undo` is the token of the last structural change: `undoAction(token)` reverts it (Ctrl+Z). */
+  | { ok: true; id: string; mission?: Mission; undo?: string }
   | { ok: false; conflict: boolean; reason: string; mission?: Mission };
 
 interface WireMissionResult {
@@ -212,6 +229,7 @@ interface WireMissionResult {
   missao?: WireChild | null;
   motivo?: string;
   conflito?: boolean;
+  desfazer?: { token: string; rotulo: string };
 }
 
 /** Edits to one mission (or a new one). `version` = the mission's as read: a 409 means it changed meanwhile. */
@@ -245,8 +263,51 @@ export async function missionAction(action: MissionAction): Promise<MissionResul
   if (!body) return { ok: false, conflict: false, reason: status === 0 ? OFFLINE : `erro ${status}` };
   const mission = body.missao ? childFromWire(body.missao) : undefined;
   const asMission = mission?.kind === 'mission' ? { mission } : {};
-  if (body.ok) return { ok: true, id: body.id ?? ('id' in action ? action.id : ''), ...asMission };
+  if (body.ok) return { ok: true, id: body.id ?? ('id' in action ? action.id : ''), ...asMission, ...(body.desfazer ? { undo: body.desfazer.token } : {}) };
   return { ok: false, conflict: status === 409 || body.conflito === true, reason: body.motivo ?? 'falhou', ...asMission };
+}
+
+/** Changes to whole projects (areas, `##` of the Projetos) and to the Arquivo. */
+export type ProjectAction =
+  | { action: 'criarArea'; title: string }
+  | { action: 'ordenarArea'; area: string; before?: string; after?: string }
+  | { action: 'agrupar'; areas: string[]; title: string }
+  | { action: 'promover'; id: string; version?: string }
+  | { action: 'arquivarArea'; area: string }
+  | { action: 'apagarArquivo'; id?: string; version?: string; area?: string };
+
+/** The action as the service takes it. */
+export function projectActionToWire(a: ProjectAction): Record<string, unknown> {
+  switch (a.action) {
+    case 'criarArea':
+      return { acao: a.action, titulo: a.title };
+    case 'ordenarArea':
+      return { acao: a.action, area: a.area, antes: a.before, depois: a.after };
+    case 'agrupar':
+      return { acao: a.action, areas: a.areas, titulo: a.title };
+    case 'promover':
+      return { acao: a.action, id: a.id, versao: a.version };
+    case 'arquivarArea':
+      return { acao: a.action, area: a.area };
+    case 'apagarArquivo':
+      return { acao: a.action, id: a.id, versao: a.version, area: a.area };
+  }
+}
+
+export type ProjectResult = { ok: true; undo?: string } | { ok: false; conflict: boolean; reason: string };
+
+export async function projectAction(action: ProjectAction): Promise<ProjectResult> {
+  const { status, body } = await postJson<WireMissionResult>('/acao/projetos', projectActionToWire(action));
+  if (!body) return { ok: false, conflict: false, reason: status === 0 ? OFFLINE : `erro ${status}` };
+  if (body.ok) return { ok: true, ...(body.desfazer ? { undo: body.desfazer.token } : {}) };
+  return { ok: false, conflict: status === 409 || body.conflito === true, reason: body.motivo ?? 'falhou' };
+}
+
+/** Reverts the last structural change (the token came with it). Only the last one can be reverted. */
+export async function undoAction(token: string): Promise<{ ok: boolean; reason?: string }> {
+  const { status, body } = await postJson<{ ok: boolean; motivo?: string }>('/acao/projetos', { acao: 'desfazer', token });
+  if (!body) return { ok: false, reason: status === 0 ? OFFLINE : `erro ${status}` };
+  return { ok: body.ok, ...(body.motivo ? { reason: body.motivo } : {}) };
 }
 
 /** The manual order of a day (level 1 of the day strip). Provisional ids come back final. */
@@ -392,4 +453,43 @@ export function attachmentUrl(path: string): Promise<string | undefined> {
     void url.then((value) => value === undefined && blobs.delete(path));
   }
   return url;
+}
+
+// --- Order, place, raw text, PDF and tasks of a note ---------------------------------------
+
+/**
+ * Puts an entry (note, file or folder) in `folder` ("" is the root) and saves that folder's names in `order`.
+ * Changing folder rewrites the links to it, like a rename.
+ */
+export async function moveEntry(from: string, folder: string, order: string[]): Promise<{ ok: boolean; path?: string; links?: number; reason?: string }> {
+  const { status, body } = await postJson<{ ok: boolean; caminho?: string; links?: number; motivo?: string }>('/vault/mover', { de: from, pasta: folder, ordem: order });
+  if (!body) return { ok: false, reason: status === 0 ? OFFLINE : `erro ${status}` };
+  return { ok: body.ok, ...(body.caminho ? { path: body.caminho } : {}), ...(body.links !== undefined ? { links: body.links } : {}), ...(body.motivo ? { reason: body.motivo } : {}) };
+}
+
+export type RawResult = { ok: true; text: string } | { ok: false; reason: string };
+
+/** The text of a file that is neither a note nor an attachment (.csv, .json, .txt, code...). */
+export async function readRaw(path: string): Promise<RawResult> {
+  const { status, body } = await getJson<{ texto?: string; motivo?: string }>(`/vault/texto?caminho=${encodeURIComponent(path)}`);
+  if (body?.texto !== undefined) return { ok: true, text: body.texto };
+  if (status === 415) return { ok: false, reason: 'Arquivo binário: sem pré-visualização.' };
+  if (status === 413) return { ok: false, reason: 'Arquivo grande demais para abrir aqui.' };
+  return { ok: false, reason: body?.motivo ?? (status === 0 ? OFFLINE : `erro ${status}`) };
+}
+
+/** The service's address of a PDF, as the browser opens it in a tab (its own viewer; no Origin needed). */
+export const pdfAddress = (path: string) => `${SERVICE_URL}/vault/pdf?caminho=${encodeURIComponent(path)}`;
+
+export interface NoteTask {
+  id: string;
+  title: string;
+  done: boolean;
+  area: string | null;
+}
+
+/** The tasks of Projetos that link the note (undefined when the service is down). */
+export async function fetchNoteTasks(path: string): Promise<NoteTask[] | undefined> {
+  const { status, body } = await getJson<{ tarefas: { id: string; titulo: string; feita: boolean; area: string | null }[] }>(`/vault/tarefas?caminho=${encodeURIComponent(path)}`);
+  return status === 200 ? body?.tarefas.map((t) => ({ id: t.id, title: t.titulo, done: t.feita, area: t.area })) : undefined;
 }

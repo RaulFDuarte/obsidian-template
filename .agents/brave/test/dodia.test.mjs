@@ -107,7 +107,15 @@ test("fonte: todas as leituras em paralelo, fixas marcadas, feed extra sem repet
   const base = `http://127.0.0.1:${srv.address().port}`;
   const urls = Object.fromEntries(Object.keys(URLS_PADRAO).map((id) => [id, `${base}/${id}`]));
   urls.hn = `${base}/hn?desde={desde}`;
-  let config = { feeds: [{ nome: "Quebrado", url: `${base}/nada` }, { nome: "Quanta de novo", url: urls.quanta }], leiturasFixas: ["wikipedia", "hn", `${base}/nada`] };
+  const estado = (fixas) => (chave) => (fixas.includes(chave) ? "fixa" : "rodizio");
+  const comFixas = (fixas, extra = {}) => ({
+    leituras: [
+      ...LEITURAS.map((l) => ({ id: l.id, estado: extra[l.id] ?? estado(fixas)(l.id) })),
+      { nome: "Quebrado", url: `${base}/nada`, estado: estado(fixas)(`${base}/nada`) },
+      { nome: "Quanta de novo", url: urls.quanta, estado: "rodizio" },
+    ],
+  });
+  let config = comFixas(["wikipedia", "hn", `${base}/nada`]);
   try {
     const f = criarDodia({ hoje: () => "2026-12-01", config: () => config, urls, aleatorio: () => 0.99, agora: () => 1_764_590_000_000 });
     const { itens, erros } = await f.dados();
@@ -120,20 +128,51 @@ test("fonte: todas as leituras em paralelo, fixas marcadas, feed extra sem repet
     assert.equal(itens.find((i) => i.fonte === "hn").comentarios, "https://news.ycombinator.com/item?id=50698797");
     assert.equal(erros.length, 1);
     assert.match(erros[0], /^Quebrado: .*404/);
-    config = { ...config, leiturasFixas: [] };
+    config = comFixas([]);
     assert.ok((await f.dados()).itens.every((i) => !i.fixa)); // a marca vem da config de agora, sem buscar de novo
+    config = comFixas([], { apod: "desligada", quanta: "desligada" });
+    const ligadas = (await f.dados()).itens.map((i) => i.fonte);
+    assert.ok(!ligadas.includes("apod") && !ligadas.includes("quanta")); // desligada não aparece (nem é buscada)
+    config = { leituras: [{ id: "hn", estado: "fixa" }, { id: "wikipedia", estado: "rodizio" }] };
+    assert.deepEqual((await f.dados()).itens.map((i) => i.fonte), ["hn", "wikipedia"]); // só as da lista, na ordem dela (as excluídas somem)
   } finally { srv.close(); }
 });
 
-test("config: leituras fixas conhecidas, no máximo 9, padrão sem a chave", () => {
-  const feeds = [{ nome: "F", url: "https://f.org/feed" }];
-  assert.deepEqual(normalizar({}).leiturasFixas, ["wikipedia", "leetcode"]);
-  assert.deepEqual(normalizar({ leiturasFixas: [] }).leiturasFixas, []);
-  assert.deepEqual(normalizar({ feeds, leiturasFixas: ["hn", "x", "hn", "https://f.org/feed", "https://outro"] }).leiturasFixas, ["hn", "https://f.org/feed"]);
-  const ok = { ...normalizar({ feeds }), leiturasFixas: ["apod", "https://f.org/feed"] };
+test("config: lista única de leituras, migra o formato antigo sem perder a escolha", () => {
+  const embutidas = (fixas) => LEITURAS.map((l) => ({ id: l.id, estado: fixas.includes(l.id) ? "fixa" : "rodizio" }));
+  const feed = { nome: "F", url: "https://f.org/feed" };
+  // sem nada: as duas fixas da recomendação, o resto em rodízio, uma leitura de cada vez
+  assert.deepEqual(normalizar({}).leituras, embutidas(["wikipedia", "leetcode"]));
+  assert.equal(normalizar({}).leiturasEmRodizio, 1);
+  // formato antigo (feeds + leiturasFixas): cada fonte fica como estava
+  const antiga = normalizar({ feeds: [feed], leiturasFixas: ["hn", "x", "hn", "https://f.org/feed"] });
+  assert.deepEqual(antiga.leituras, [...embutidas(["hn"]), { ...feed, estado: "fixa" }]);
+  assert.equal("feeds" in antiga || "leiturasFixas" in antiga, false);
+  assert.deepEqual(normalizar({ leiturasFixas: [] }).leituras, embutidas([]));
+  // formato novo: o que está lá vale (excluir uma embutida a tira), inválidas e repetidas saem, no máximo 9 fixas
+  const nova = normalizar({ leituras: [{ id: "hn", estado: "desligada" }, { id: "hn", estado: "fixa" }, { id: "nao", estado: "fixa" }, { id: "apod", estado: "x" }, { ...feed, estado: "rodizio" }] });
+  assert.deepEqual(nova.leituras, [{ id: "hn", estado: "desligada" }, { ...feed, estado: "rodizio" }]);
+  assert.deepEqual(normalizar({ leituras: [] }).leituras, []);
+  const dez = normalizar({ leituras: [...LEITURAS.map((l) => ({ id: l.id, estado: "fixa" })), { ...feed, estado: "fixa" }] }).leituras;
+  assert.equal(dez.filter((l) => l.estado === "fixa").length, 9);
+  assert.equal(dez.at(-1).estado, "rodizio");
+  // quantas em rodízio ao mesmo tempo
+  assert.equal(normalizar({ leiturasEmRodizio: 3 }).leiturasEmRodizio, 3);
+  assert.equal(normalizar({ leiturasEmRodizio: 0 }).leiturasEmRodizio, 1);
+  assert.equal(normalizar({ leiturasEmRodizio: 99 }).leiturasEmRodizio, 1);
+});
+
+test("config: POST valida a lista de leituras", () => {
+  const feed = { nome: "F", url: "https://f.org/feed" };
+  const ok = { ...normalizar({}), leituras: [{ id: "hn", estado: "fixa" }, { ...feed, estado: "desligada" }], leiturasEmRodizio: 2 };
   assert.deepEqual(lerConfigEnviada(ok), ok);
-  assert.equal(lerConfigEnviada({ ...ok, leiturasFixas: undefined }), null);
-  assert.equal(lerConfigEnviada({ ...ok, leiturasFixas: ["apod", "apod"] }), null);
-  assert.equal(lerConfigEnviada({ ...ok, leiturasFixas: ["https://nao-e-feed.org"] }), null);
-  assert.equal(lerConfigEnviada({ ...ok, feeds: [...feeds, { nome: "G", url: "https://g.org" }], leiturasFixas: [...LEITURAS.map((l) => l.id), "https://g.org"] }), null);
+  assert.deepEqual(lerConfigEnviada({ ...ok, leituras: [] }).leituras, []); // excluir todas é válido
+  assert.equal(lerConfigEnviada({ ...ok, leituras: undefined }), null);
+  assert.equal(lerConfigEnviada({ ...ok, leiturasEmRodizio: undefined }), null);
+  assert.equal(lerConfigEnviada({ ...ok, leiturasEmRodizio: 0 }), null);
+  assert.equal(lerConfigEnviada({ ...ok, leituras: [{ id: "hn", estado: "fixa" }, { id: "hn", estado: "rodizio" }] }), null);
+  assert.equal(lerConfigEnviada({ ...ok, leituras: [{ id: "nao-existe", estado: "fixa" }] }), null);
+  assert.equal(lerConfigEnviada({ ...ok, leituras: [{ id: "hn", estado: "ligada" }] }), null);
+  assert.equal(lerConfigEnviada({ ...ok, leituras: [{ nome: "G", url: "ftp://g", estado: "fixa" }] }), null);
+  assert.equal(lerConfigEnviada({ ...ok, leituras: [...LEITURAS.map((l) => ({ id: l.id, estado: "fixa" })), { ...feed, estado: "fixa" }] }), null); // 10 fixas
 });

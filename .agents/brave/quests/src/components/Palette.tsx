@@ -10,6 +10,7 @@ import { fetchProjects, searchVault, type Projects } from '../vaultApi.ts';
 import { allMissions } from '../projects.ts';
 import { rankPalette, type PaletteItem } from '../palette.ts';
 import { baseName, folderOf } from '../noteText.ts';
+import { isHiddenPath } from '../notesTree.ts';
 import type { Legend } from '../sections.ts';
 import './Palette.css';
 
@@ -22,11 +23,11 @@ interface PaletteProps {
 
 const SCREENS: PaletteItem[] = [
   { kind: 'tela', id: 'projetos', label: 'Projetos', hint: 'P' },
-  { kind: 'tela', id: 'notas', label: 'Notas e recursos', hint: 'O' },
+  { kind: 'tela', id: 'notas', label: 'Notas e recursos', hint: 'N' },
   { kind: 'tela', id: 'config', label: 'Configurações', hint: ',' },
 ];
 
-const KIND_LABEL: Record<PaletteItem['kind'], string> = { tela: 'TELA', projeto: 'PROJETO', missao: 'MISSÃO', nota: 'NOTA' };
+const KIND_LABEL: Record<PaletteItem['kind'], string> = { tela: 'TELA', projeto: 'PROJETO', missao: 'TAREFA', nota: 'NOTA' };
 
 const LEGEND: Legend = [
   [['↑', '↓'], 'escolher'],
@@ -72,7 +73,7 @@ export function Palette({ onClose, onOpenProjects, onOpenNotes, onOpenConfig }: 
           setNotes({
             query: trimmed,
             items: hits
-              .filter((hit) => hit.kind !== 'pasta')
+              .filter((hit) => hit.kind !== 'pasta' && !isHiddenPath(hit.path))
               .map((hit) => ({
                 kind: 'nota',
                 id: hit.path,
@@ -117,7 +118,7 @@ export function Palette({ onClose, onOpenProjects, onOpenNotes, onOpenConfig }: 
         <input
           className="palette__input"
           autoFocus
-          placeholder="Telas, missões, projetos e notas"
+          placeholder="Telas, tarefas, projetos e notas"
           value={query}
           spellCheck={false}
           onChange={(event) => {

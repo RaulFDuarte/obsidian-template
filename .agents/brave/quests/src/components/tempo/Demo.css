@@ -23,8 +23,8 @@
   flex-direction: column;
   gap: 0.75rem;
   padding: 1rem;
-  border: 1px solid rgb(255 255 255 / 6%);
-  border-radius: 14px;
+  border: 1px solid var(--tint-6);
+  border-radius: var(--radius-14px);
   background: var(--surface);
 }
 
@@ -34,11 +34,11 @@
 }
 
 .demo__panel--active {
-  border-color: rgb(255 255 255 / 18%);
+  border-color: var(--tint-18);
 }
 
 .demo__panel--active .section-label {
-  color: var(--accent-side);
+  color: var(--color-accent);
 }
 
 .demo__panel--wide {
@@ -74,8 +74,8 @@
 .demo__mirror {
   width: 100%;
   padding: 0.55rem 0.7rem;
-  border: 1px solid rgb(255 255 255 / 18%);
-  border-radius: 0.5rem;
+  border: 1px solid var(--tint-18);
+  border-radius: var(--radius-50);
   font: inherit;
   white-space: pre;
 }
@@ -91,24 +91,24 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
-  background: rgb(0 0 0 / 30%);
+  background: var(--shade-30);
   color: var(--ink);
 }
 
 .demo__tok--date,
 .demo__tok--time {
-  color: var(--accent-main);
-  border-bottom: 1px dotted var(--accent-main);
+  color: var(--color-priority);
+  border-bottom: 1px dotted var(--color-priority);
 }
 
 .demo__tok--deadline {
-  color: var(--accent-down);
-  border-bottom: 1px dotted var(--accent-down);
+  color: var(--color-late);
+  border-bottom: 1px dotted var(--color-late);
 }
 
 .demo__tok--area {
-  color: var(--accent-side);
-  border-bottom: 1px dotted var(--accent-side);
+  color: var(--color-accent);
+  border-bottom: 1px dotted var(--color-accent);
 }
 
 .demo__tok--unknown {
@@ -128,25 +128,25 @@
 
 .demo__chip {
   padding: 0.15rem 0.5rem;
-  border-radius: 6px;
-  background: rgb(255 255 255 / 9%);
+  border-radius: var(--radius-6px);
+  background: var(--tint-9);
   font-family: var(--font-mono);
   font-size: 0.72rem;
 }
 
 .demo__chip--gold {
-  background: rgb(232 184 75 / 18%);
-  color: var(--accent-main);
+  background: var(--priority-18);
+  color: var(--color-priority);
 }
 
 .demo__chip--rose {
-  background: rgb(196 112 106 / 18%);
-  color: var(--accent-down);
+  background: var(--late-18);
+  color: var(--color-late);
 }
 
 .demo__chip--teal {
-  background: rgb(79 182 168 / 18%);
-  color: var(--accent-side);
+  background: var(--accent-18);
+  color: var(--color-accent);
 }
 
 .demo__log {

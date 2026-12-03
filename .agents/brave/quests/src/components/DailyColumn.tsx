@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { DailyRead } from '../flowBrave.ts';
+import { middleClick } from '../openLink.ts';
 import './DailyColumn.css';
 
 interface DailyColumnProps {
@@ -46,15 +47,19 @@ export function DailyColumn({ reads, loading, unavailable, errors, expanded, act
                 .join(' ')}
               onMouseEnter={() => onSelect(index)}
             >
-              <button type="button" className="daily__open" onClick={() => onOpen(index)}>
-                {image && <img className="daily__image" src={image} alt="" loading="lazy" onError={() => setBroken(new Set(broken).add(image))} />}
+              <button type="button" className="daily__open" onClick={() => onOpen(index)} {...middleClick(read.url)}>
+                {image && (
+                  <span className="daily__figure">
+                    <img className="daily__image" src={image} alt="" loading="lazy" onError={() => setBroken(new Set(broken).add(image))} />
+                  </span>
+                )}
                 <span className="daily__label">{read.label}</span>
                 <span className="daily__title">{read.title}</span>
                 {isExpanded && read.detail && <span className="daily__detail">{read.detail}</span>}
                 {isExpanded && read.summary && <span className="daily__summary">{read.summary}</span>}
               </button>
               {isExpanded && read.commentsUrl && (
-                <button type="button" className="daily__comments" onClick={() => onComments(index)}>
+                <button type="button" className="daily__comments" onClick={() => onComments(index)} {...middleClick(read.commentsUrl)}>
                   <kbd>C</kbd> comentários
                 </button>
               )}

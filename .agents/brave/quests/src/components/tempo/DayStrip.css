@@ -5,8 +5,8 @@
   flex-direction: column;
   gap: 0.75rem;
   padding: 0.9rem 1rem 1rem;
-  border: 1px solid rgb(255 255 255 / 8%);
-  border-radius: 14px;
+  border: 1px solid var(--tint-8);
+  border-radius: var(--radius-14px);
   background: var(--surface-raised);
   color: var(--ink);
   font-family: var(--font-display);
@@ -25,7 +25,7 @@
   font-size: 0.7rem;
   letter-spacing: 0.25em;
   color: var(--ink-muted);
-  animation: day-strip-in 180ms ease;
+  animation: day-strip-in var(--dur-180) var(--ease);
 }
 
 .day-strip__crumbs {
@@ -37,13 +37,13 @@
   font-family: var(--font-mono);
   font-size: 0.62rem;
   letter-spacing: 0.15em;
-  color: rgb(139 143 168 / 60%);
+  color: var(--muted-60);
 }
 
 .day-strip__crumbs li + li::before {
   content: '›';
   margin-right: 0.4rem;
-  color: rgb(139 143 168 / 45%);
+  color: var(--muted-45);
 }
 
 .day-strip__crumb--done {
@@ -65,13 +65,13 @@
   margin-top: 1rem;
   padding: 0 0.35rem;
   border: 0;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-50);
   background: none;
   color: var(--ink-muted);
   font: inherit;
   font-size: 1.25rem;
   cursor: pointer;
-  transition: color 150ms ease, background-color 150ms ease;
+  transition: color var(--dur-150) var(--ease), background-color var(--dur-150) var(--ease);
 }
 
 .day-strip__nav:hover {
@@ -95,12 +95,12 @@
   width: 3.1rem;
   padding: 0.45rem 0 0.4rem;
   border: 1.5px solid transparent;
-  border-radius: 0.6rem;
+  border-radius: var(--radius-60);
   background: none;
   color: var(--ink);
   font: inherit;
   cursor: pointer;
-  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+  transition: background-color var(--dur-150) var(--ease), border-color var(--dur-150) var(--ease), box-shadow var(--dur-150) var(--ease);
 }
 
 .day-strip__day:hover {
@@ -122,17 +122,17 @@
 }
 
 .day-strip__day--weekend .day-strip__number {
-  color: rgb(237 235 250 / 62%);
+  color: var(--ink-62);
 }
 
 .day-strip__day--today .day-strip__weekday {
-  color: var(--accent-side);
+  color: var(--color-accent);
 }
 
 .day-strip__day--selected {
   background: var(--surface-hover);
   border-color: var(--selection);
-  box-shadow: 0 0 0 3px rgb(237 235 250 / 12%);
+  box-shadow: 0 0 0 3px var(--ink-12);
 }
 
 .day-strip__day--selected .day-strip__number {
@@ -141,7 +141,7 @@
 
 /* Below level 0 the day is settled: it keeps a quiet outline. */
 .day-strip:not(.day-strip--level-0) .day-strip__day--selected {
-  border-color: rgb(237 235 250 / 32%);
+  border-color: var(--ink-32);
   box-shadow: none;
 }
 
@@ -156,7 +156,7 @@
   bottom: 0.3rem;
   left: calc(-0.5rem - 1.5px);
   width: 1px;
-  background: rgb(255 255 255 / 14%);
+  background: var(--tint-14);
 }
 
 .day-strip__turn {
@@ -168,7 +168,7 @@
   font-size: 0.58rem;
   letter-spacing: 0.15em;
   text-transform: uppercase;
-  color: var(--accent-main);
+  color: var(--color-priority);
 }
 
 .day-strip__dots {
@@ -186,11 +186,11 @@
 }
 
 .day-strip__dot--routine {
-  background: var(--accent-side);
+  background: var(--color-accent);
 }
 
 .day-strip__dot--mission {
-  background: var(--accent-main);
+  background: var(--color-priority);
 }
 
 .day-strip__levels {
@@ -198,8 +198,8 @@
   grid-template-columns: minmax(15rem, 1fr) auto;
   gap: 1.25rem;
   padding: 0.85rem 0.35rem 0;
-  border-top: 1px solid rgb(255 255 255 / 6%);
-  animation: day-strip-in 160ms ease;
+  border-top: 1px solid var(--tint-6);
+  animation: day-strip-in var(--dur-160) var(--ease);
 }
 
 .day-strip__label {
@@ -225,33 +225,33 @@
   grid-template-columns: 2.9rem minmax(0, 1fr);
   align-items: center;
   padding: 0.4rem 0.6rem;
-  border: 1px solid rgb(255 255 255 / 6%);
-  border-radius: 0.45rem;
+  border: 1px solid var(--tint-6);
+  border-radius: var(--radius-45);
   background: var(--surface-solid);
   font-size: 0.85rem;
   cursor: pointer;
-  transition: opacity 150ms ease, box-shadow 150ms ease;
+  transition: opacity var(--dur-150) var(--ease), box-shadow var(--dur-150) var(--ease);
 }
 
 .day-strip__item--routine {
-  border-color: rgb(79 182 168 / 28%);
-  background: rgb(79 182 168 / 15%);
+  border-color: var(--accent-28);
+  background: var(--accent-15);
 }
 
 .day-strip__item--task .day-strip__title {
-  color: rgb(237 235 250 / 80%);
+  color: var(--ink-80);
 }
 
 .day-strip__item--slot {
-  border: 1.5px solid var(--accent-main);
-  background: rgb(232 184 75 / 13%);
-  color: var(--accent-main);
+  border: 1.5px solid var(--color-priority);
+  background: var(--priority-13);
+  color: var(--color-priority);
   font-weight: 500;
   cursor: default;
 }
 
 .day-strip--level-1 .day-strip__item--slot {
-  box-shadow: 0 0 0 3px rgb(232 184 75 / 14%);
+  box-shadow: 0 0 0 3px var(--priority-14);
 }
 
 .day-strip__time {
@@ -262,7 +262,7 @@
 }
 
 .day-strip__item--slot .day-strip__time {
-  color: var(--accent-main);
+  color: var(--color-priority);
 }
 
 .day-strip__title {
@@ -300,26 +300,26 @@
   gap: 0.4rem;
   width: 8.5rem;
   height: 8.5rem;
-  border: 1.5px dashed rgb(255 255 255 / 16%);
+  border: 1.5px dashed var(--tint-16);
   border-radius: 50%;
   background: none;
   color: var(--ink-muted);
   font-family: var(--font-mono);
   font-size: 0.8rem;
   cursor: pointer;
-  transition: border-color 150ms ease, color 150ms ease;
+  transition: border-color var(--dur-150) var(--ease), color var(--dur-150) var(--ease);
 }
 
 .day-strip__open-dial:hover {
-  border-color: rgb(255 255 255 / 32%);
+  border-color: var(--tint-32);
   color: var(--ink);
 }
 
 .day-strip__open-dial kbd {
   padding: 0.05rem 0.35rem;
-  border: 1px solid rgb(255 255 255 / 18%);
+  border: 1px solid var(--tint-18);
   border-bottom-width: 2px;
-  border-radius: 0.3rem;
+  border-radius: var(--radius-30);
   font-family: var(--font-mono);
   font-size: 0.65rem;
   color: var(--ink);

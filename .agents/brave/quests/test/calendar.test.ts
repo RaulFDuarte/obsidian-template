@@ -1,11 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  cycleView, dayItems, dayWithGhost, ghostSlotOn, ghostWrite, gridHours, isoWeek, localeFirstDay, mergeBlocks, minimalScroll,
-  missionsOn, monthWeeks, moveGhost, orderTasks, rowWeek, shiftMonth, startOfWeek, weekDates,
+  creatorDateText, cycleView, dayItems, dayWithGhost, ghostSlotOn, ghostWrite, gridHours, isoWeek, localeFirstDay, mergeBlocks, minimalScroll,
+  missionsOn, monthWeeks, moveGhost, orderTaskSlots, orderTasks, reorderTask, rowWeek, shiftMonth, shiftPeriod, startOfWeek, weekDates,
   type CalendarItem, type CalendarMission, type DayInput, type Ghost,
 } from '../src/calendar.ts';
-import { globalFor } from '../src/sections.ts';
+import { commandFor, globalFor } from '../src/sections.ts';
+import { parseMission } from '../src/components/tempo/parser.ts';
 
 const today = '2026-12-01'; // a Tuesday
 
@@ -13,7 +14,7 @@ const mission = (id: string, extra: Partial<CalendarMission> = {}): CalendarMiss
 const titles = (items: readonly CalendarItem[]) => items.map((item) => (item.time ? `${item.time} ${item.title}` : item.title));
 
 describe('views and dates', () => {
-  it('Shift+←/→ on the heading cycles day, week, month, wrapping', () => {
+  it('Ctrl+←/→ on the heading cycles day, week, month, wrapping', () => {
     assert.equal(cycleView('dia', 1), 'semana');
     assert.equal(cycleView('mes', 1), 'dia');
     assert.equal(cycleView('dia', -1), 'mes');
@@ -110,11 +111,11 @@ describe('the ghost', () => {
     blocks: [{ id: 'manha', title: 'Manhã', time: '07:30' }],
     order: { [today]: ['b', 'a'] },
   };
-  const ghost: Ghost = { id: 'm', title: 'Missão', date: today, slot: ghostSlotOn(today, input, 'm'), kind: 'scheduled' };
+  const ghost: Ghost = { id: 'm', title: 'Tarefa', date: today, slot: ghostSlotOn(today, input, 'm'), kind: 'scheduled' };
 
   it('starts at the end of the day and shows in its slot', () => {
     assert.equal(ghost.slot, 2);
-    assert.deepEqual(titles(dayWithGhost(today, input, ghost, false)), ['b', 'a', 'Missão']);
+    assert.deepEqual(titles(dayWithGhost(today, input, ghost, false)), ['b', 'a', 'Tarefa']);
     assert.equal(dayWithGhost(today, input, ghost).find((item) => item.kind === 'ghost')?.scheduled, true);
     assert.deepEqual(titles(dayWithGhost('2026-12-02', input, ghost)), ['z', '07:30 Manhã']);
   });
@@ -122,7 +123,7 @@ describe('the ghost', () => {
   it('↑/↓ move it among the tasks, clamped', () => {
     const up = moveGhost(moveGhost(moveGhost(ghost, input, 'up', today), input, 'up', today), input, 'up', today);
     assert.equal(up.slot, 0);
-    assert.deepEqual(titles(dayWithGhost(today, input, up, false)), ['Missão', 'b', 'a']);
+    assert.deepEqual(titles(dayWithGhost(today, input, up, false)), ['Tarefa', 'b', 'a']);
     assert.equal(moveGhost(ghost, input, 'down', today).slot, 2);
   });
 
@@ -166,10 +167,79 @@ describe('layout', () => {
   });
 });
 
+describe('the selected day', () => {
+  it('Ctrl+←/→ moves it a day, a week or a month by the view', () => {
+    assert.equal(shiftPeriod('2026-12-01', 'dia', 1), '2026-12-02');
+    assert.equal(shiftPeriod('2026-12-01', 'dia', -1), '2026-11-30');
+    assert.equal(shiftPeriod('2026-12-01', 'semana', 1), '2026-12-08');
+    assert.equal(shiftPeriod('2026-12-01', 'semana', -1), '2026-11-24');
+    assert.equal(shiftPeriod('2026-01-31', 'mes', 1), '2026-02-28');
+    assert.equal(shiftPeriod('2026-12-15', 'mes', -1), '2026-11-15');
+  });
+
+  it('Q with a future day selected starts the line with that day, one the parser reads back', () => {
+    assert.equal(creatorDateText('2026-12-21', today), '21/12 ');
+    assert.equal(creatorDateText('2027-12-25', today), '25/12/2027 ');
+    assert.equal(creatorDateText('2026-12-05', today), '05/12 ');
+    for (const date of ['2026-12-21', '2027-01-03', '2027-12-25']) {
+      assert.equal(parseMission(`${creatorDateText(date, today)}Dentista`, { today, areas: [] }).scheduled, date);
+    }
+  });
+
+  it('Q on today or on a past day starts with an empty line', () => {
+    assert.equal(creatorDateText(today, today), '');
+    assert.equal(creatorDateText('2026-11-20', today), '');
+  });
+});
+
+describe('moving a task in the day', () => {
+  it('Shift+↑/↓ swaps it with the neighbour task and stops at the edges', () => {
+    assert.deepEqual(reorderTask(['a', 'b', 'c'], 'b', -1), ['b', 'a', 'c']);
+    assert.deepEqual(reorderTask(['a', 'b', 'c'], 'b', 1), ['a', 'c', 'b']);
+    assert.equal(reorderTask(['a', 'b', 'c'], 'a', -1), undefined);
+    assert.equal(reorderTask(['a', 'b', 'c'], 'c', 1), undefined);
+    assert.equal(reorderTask(['a'], 'zz', 1), undefined);
+  });
+
+  it('the manual order refills the task slots and leaves the routine blocks where they are', () => {
+    const rows = [
+      { block: 'Manhã' },
+      { task: 'a' },
+      { block: 'Almoço' },
+      { task: 'b' },
+      { task: 'c' },
+    ];
+    const id = (row: { task?: string }) => row.task;
+    const names = (list: typeof rows) => list.map((row) => ('block' in row ? row.block : row.task));
+    assert.deepEqual(names(orderTaskSlots(rows, id, [])), ['Manhã', 'a', 'Almoço', 'b', 'c']);
+    assert.deepEqual(names(orderTaskSlots(rows, id, ['c', 'a', 'b'])), ['Manhã', 'c', 'Almoço', 'a', 'b']);
+    // Tasks the order doesn't name come after the ones it does, as they were.
+    assert.deepEqual(names(orderTaskSlots(rows, id, ['b'])), ['Manhã', 'b', 'Almoço', 'a', 'c']);
+  });
+
+  it('a task moved to another day is last in that day, after the manual order', () => {
+    const input: DayInput = {
+      missions: [mission('a', { scheduled: '2026-12-02' }), mission('b', { scheduled: '2026-12-02' }), mission('x', { scheduled: '2026-12-01' })],
+      blocks: [],
+      order: { '2026-12-02': ['b', 'a'] },
+    };
+    const target = dayItems('2026-12-02', input, false).map((item) => item.id);
+    assert.deepEqual([...target.filter((id) => id !== 'x'), 'x'], ['b', 'a', 'x']);
+  });
+});
+
 describe('global keys', () => {
-  const key = (k: string, shiftKey = false) => ({ key: k, shiftKey }) as KeyboardEvent;
+  const key = (k: string, shiftKey = false, ctrlKey = false) => ({ key: k, shiftKey, ctrlKey }) as KeyboardEvent;
+  it('Ctrl+←/→ are the period keys, Shift+arrows move, and Ctrl never reaches the letters', () => {
+    assert.equal(commandFor(key('ArrowLeft', false, true)), 'period-prev');
+    assert.equal(commandFor(key('ArrowRight', false, true)), 'period-next');
+    assert.equal(commandFor(key('ArrowRight', true)), 'move-right');
+    assert.equal(commandFor(key('r', false, true)), undefined);
+    assert.equal(globalFor(key('d', false, true)), undefined);
+  });
+
   it('map Q, D, W/S, M, P, O and /, and leave Shift+letter alone', () => {
-    assert.deepEqual(['q', 'd', 'w', 's', 'M', 'p', 'o'].map((k) => globalFor(key(k))), ['create', 'day', 'week', 'week', 'month', 'projects', 'notes']);
+    assert.deepEqual(['q', 'd', 'w', 's', 'M', 'p', 'n'].map((k) => globalFor(key(k))), ['create', 'day', 'week', 'week', 'month', 'projects', 'notes']);
     assert.equal(globalFor(key('/', true)), 'palette');
     assert.equal(globalFor(key('Q', true)), undefined);
     assert.equal(globalFor(key('a')), undefined);

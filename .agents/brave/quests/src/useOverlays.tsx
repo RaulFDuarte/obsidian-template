@@ -23,7 +23,7 @@ interface OverlaysOptions {
   /** Enter on a mission in Projetos: its group opens with the focus on it. */
   onOpenMission: (id: string, title: string) => void;
   onOpenConfig: () => void;
-  /** Projetos wrote something: Hoje and Missões may want to reload. */
+  /** Projetos wrote something: Hoje and Tarefas may want to reload. */
   onChanged: () => void;
 }
 
@@ -48,7 +48,7 @@ export function useOverlays({ today, onOpenMission, onOpenConfig, onChanged }: O
         onChanged={onChanged}
       />
     ) : shown?.kind === 'notes' ? (
-      <NotesOverlay at={shown.at} onClose={close} />
+      <NotesOverlay at={shown.at} onOpenTask={(id) => onOpenProjects({ mission: id })} onClose={close} />
     ) : shown?.kind === 'palette' ? (
       <Palette
         onClose={close}

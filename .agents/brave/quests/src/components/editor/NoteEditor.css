@@ -20,7 +20,7 @@
 .note-editor .cm-scroller {
   font-family: inherit;
   scrollbar-width: thin;
-  scrollbar-color: rgb(255 255 255 / 16%) transparent;
+  scrollbar-color: var(--tint-16) transparent;
   line-height: 1.6;
   padding: 1.25rem 0 40vh;
 }
@@ -29,7 +29,7 @@
   max-width: 46rem;
   margin: 0 auto;
   padding: 0 2rem;
-  caret-color: var(--accent-main);
+  caret-color: var(--color-priority);
 }
 
 .note-editor .cm-line {
@@ -37,12 +37,12 @@
 }
 
 .note-editor .cm-cursor {
-  border-left: 2px solid var(--accent-main);
+  border-left: 2px solid var(--color-priority);
 }
 
 .note-editor .cm-selectionBackground,
 .note-editor .cm-focused .cm-selectionBackground {
-  background: rgb(79 182 168 / 28%) !important;
+  background: var(--accent-28) !important;
 }
 
 .note-editor .cm-placeholder {
@@ -114,30 +114,30 @@
   font-size: 0.88em;
   padding: 0.05em 0.3em;
   border-radius: 0.3em;
-  background: rgb(255 255 255 / 8%);
+  background: var(--tint-8);
 }
 
 .cm-lp-link,
 .cm-lp-wikilink {
-  color: var(--accent-side);
+  color: var(--color-accent);
   text-decoration: underline;
-  text-decoration-color: rgb(79 182 168 / 40%);
+  text-decoration-color: var(--accent-40);
   text-underline-offset: 0.18em;
   cursor: pointer;
 }
 
 .cm-lp-link:hover,
 .cm-lp-wikilink:hover {
-  text-decoration-color: var(--accent-side);
+  text-decoration-color: var(--color-accent);
 }
 
 .cm-lp-link-raw {
-  color: rgb(79 182 168 / 80%);
+  color: var(--accent-80);
 }
 
 .cm-lp-tag {
-  color: var(--accent-follow);
-  background: rgb(215 123 224 / 12%);
+  color: var(--color-followed);
+  background: var(--followed-12);
   border-radius: 0.6em;
   padding: 0 0.35em;
   font-size: 0.92em;
@@ -168,16 +168,16 @@
   border: 1.5px solid var(--ink-muted);
   border-radius: 0.25em;
   cursor: pointer;
-  transition: border-color 120ms ease, background-color 120ms ease;
+  transition: border-color var(--dur-120) var(--ease), background-color var(--dur-120) var(--ease);
 }
 
 .cm-lp-checkbox:hover {
-  border-color: var(--accent-side);
+  border-color: var(--color-accent);
 }
 
 .cm-lp-checkbox--done {
-  background: var(--accent-side);
-  border-color: var(--accent-side);
+  background: var(--color-accent);
+  border-color: var(--color-accent);
 }
 
 .cm-lp-checkbox--done::after {
@@ -187,17 +187,17 @@
   top: 45%;
   width: 0.26em;
   height: 0.5em;
-  border: solid #12141f;
+  border: solid var(--ink-on-accent);
   border-width: 0 0.12em 0.12em 0;
   transform: translate(-50%, -50%) rotate(45deg);
 }
 
 .cm-lp-checkbox--cancelled {
-  border-color: var(--accent-down);
+  border-color: var(--color-late);
 }
 
 .cm-lp-checkbox--other {
-  border-color: var(--accent-main);
+  border-color: var(--color-priority);
 }
 
 /* An Obsidian status other than done ("/", "?", ">"), centred in the same box. */
@@ -210,25 +210,25 @@
   font-size: 0.62em;
   font-weight: 600;
   line-height: 1;
-  color: var(--accent-main);
+  color: var(--color-priority);
 }
 
 .cm-lp-checkbox--cancelled .cm-lp-checkbox-glyph {
-  color: var(--accent-down);
+  color: var(--color-late);
 }
 
 .cm-lp-done {
   color: var(--ink-muted);
   text-decoration: line-through;
-  text-decoration-color: rgb(139 143 168 / 60%);
+  text-decoration-color: var(--muted-60);
 }
 
 /* --- Blocks ----------------------------------------------------------------- */
 
 .cm-lp-quote {
-  border-left: 3px solid rgb(232 184 75 / 55%);
+  border-left: 3px solid var(--priority-55);
   padding-left: 0.9em !important;
-  color: #cfcde4;
+  color: var(--ink-soft);
 }
 
 .cm-lp-hr {
@@ -240,23 +240,23 @@
   width: 100%;
   height: 1px;
   vertical-align: middle;
-  background: rgb(255 255 255 / 14%);
+  background: var(--tint-14);
 }
 
 .cm-lp-code {
   font-family: var(--font-mono);
   font-size: 0.86em;
-  background: rgb(8 6 28 / 55%);
+  background: var(--scrim-55);
   padding: 0 1em !important;
 }
 
 .cm-lp-code--first {
-  border-radius: 0.5rem 0.5rem 0 0;
+  border-radius: var(--radius-50) var(--radius-50) 0 0;
   padding-top: 0.35em !important;
 }
 
 .cm-lp-code--last {
-  border-radius: 0 0 0.5rem 0.5rem;
+  border-radius: 0 0 var(--radius-50) var(--radius-50);
   padding-bottom: 0.35em !important;
 }
 
@@ -279,8 +279,8 @@
   gap: 0.75rem;
   margin: 0 0 0.75rem;
   padding: 0.35rem 0.75rem;
-  border-radius: 0.5rem;
-  background: rgb(255 255 255 / 5%);
+  border-radius: var(--radius-50);
+  background: var(--tint-5);
   font-family: var(--font-mono);
   font-size: 0.72rem;
   color: var(--ink-muted);
@@ -292,7 +292,7 @@
   flex: none;
   letter-spacing: 0.2em;
   text-transform: uppercase;
-  color: var(--accent-side);
+  color: var(--color-accent);
 }
 
 .cm-lp-frontmatter-fields {
@@ -315,7 +315,7 @@
   max-width: 100%;
   max-height: 32rem;
   margin: 0.4rem 0;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-50);
 }
 
 .cm-lp-image {
@@ -332,9 +332,9 @@
   display: block;
   margin: 0.4rem 0;
   padding: 0.55rem 0.9rem 0.65rem;
-  border-left: 3px solid var(--accent-side);
-  border-radius: 0 0.5rem 0.5rem 0;
-  background: rgb(255 255 255 / 4%);
+  border-left: 3px solid var(--color-accent);
+  border-radius: 0 var(--radius-50) var(--radius-50) 0;
+  background: var(--tint-4);
 }
 
 .cm-lp-embed-title {
@@ -343,7 +343,7 @@
   font-family: var(--font-mono);
   font-size: 0.72rem;
   letter-spacing: 0.08em;
-  color: var(--accent-side);
+  color: var(--color-accent);
   cursor: pointer;
 }
 
@@ -356,8 +356,8 @@
   width: 100%;
   height: 32rem;
   border: none;
-  border-radius: 0.4rem;
-  background: #fff;
+  border-radius: var(--radius-40);
+  background: var(--paper);
 }
 
 .cm-lp-missing {

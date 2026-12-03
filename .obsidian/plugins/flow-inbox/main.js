@@ -14,7 +14,7 @@ const path = require('path');
 const CAIXA = 'Prática/Caixa de Entrada.md';
 const PROJETOS = 'Prática/Projetos.md';
 const PAINEL = 'Prática/Painel.md';
-const HISTORICO = 'Recursos/Histórico.md';
+const HISTORICO = 'Recursos/Arquivo.md';
 const ESTADO = 'Prática/.flow-estado.json';
 const CONFIG = '.agents/flow.config.json';
 const SCRIPT = '.agents/scripts/flow-skill.sh';
@@ -67,7 +67,7 @@ module.exports = class FlowInbox extends Plugin {
 		});
 		cmd('enviar-ao-agente', 'Enviar ao agente (Caixa de Entrada)', 'Enter', () => true, () => this.enviar());
 		cmd('revisao-semanal', 'Revisão semanal', 'R', () => this.revisaoDisponivel(), () => this.rodar('revisao-semanal', 'modo-nota'));
-		cmd('arquivar-concluidas', 'Arquivar concluídas no Histórico', 'A', () => this.info.arquivar > 0 && !this.arquivando, () => this.arquivar());
+		cmd('arquivar-concluidas', 'Arquivar concluídas no Arquivo', 'A', () => this.info.arquivar > 0 && !this.arquivando, () => this.arquivar());
 		cmd('reagendar-atrasadas', 'Reagendar tarefas atrasadas', 'T', () => this.info.atrasadas > 0 && !this.rodando, () => this.rodar('agendamento-dinamico', 'atrasadas'));
 		cmd('rebalancear-semana', 'Rebalancear dias cheios', 'B', () => this.info.cheios.length > 0 && !this.rodando, () => this.rodar('agendamento-dinamico', 'rebalancear'));
 	}
@@ -255,8 +255,8 @@ module.exports = class FlowInbox extends Plugin {
 		filho.on('close', fim);
 	}
 
-	// Move as concluídas para o Histórico. O Histórico é gravado antes; se o Projetos mudou nesse meio
-	// tempo, o Histórico volta ao que era e nada se perde. Cópia dos dois em /tmp/flow-skill/backups.
+	// Move as concluídas para o Arquivo. O Arquivo é gravado antes; se o Projetos mudou nesse meio
+	// tempo, o Arquivo volta ao que era e nada se perde. Cópia dos dois em /tmp/flow-skill/backups.
 	async arquivar() {
 		if (this.arquivando) return;
 		this.arquivando = true;
@@ -273,7 +273,7 @@ module.exports = class FlowInbox extends Plugin {
 			const backup = path.join(os.tmpdir(), 'flow-skill', 'backups', `arquivar-${new Date().toISOString().replace(/[:.]/g, '-')}`);
 			fs.mkdirSync(backup, { recursive: true });
 			fs.writeFileSync(path.join(backup, 'Projetos.md'), projetos);
-			fs.writeFileSync(path.join(backup, 'Histórico.md'), historico);
+			fs.writeFileSync(path.join(backup, 'Arquivo.md'), historico);
 
 			let r = this.projetos.arquivar(projetos, historico);
 			if (!r.tarefas) { new Notice('flow: nada para arquivar'); return; }
@@ -290,7 +290,7 @@ module.exports = class FlowInbox extends Plugin {
 				new Notice('flow: o Projetos mudou durante o arquivamento; nada foi movido. Tente de novo.');
 				return;
 			}
-			new Notice(`🗄️ ${plural(r.tarefas, 'tarefa arquivada', 'tarefas arquivadas')} no Histórico`);
+			new Notice(`🗄️ ${plural(r.tarefas, 'tarefa arquivada', 'tarefas arquivadas')} no Arquivo`);
 		} catch (e) {
 			console.error('flow: arquivar', e);
 			new Notice(`⚠️ flow: não consegui arquivar (${e.message})`);

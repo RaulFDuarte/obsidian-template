@@ -4,6 +4,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { escreveu } from "./escritas.mjs";
 
 /** Versão de um conteúdo: hash curto. `null` é a versão de um arquivo que não existe. */
 export const versaoDe = (conteudo) => (conteudo === null ? null : crypto.createHash("sha1").update(conteudo).digest("hex").slice(0, 16));
@@ -59,6 +60,7 @@ export function gravarAtomico(abs, texto, esperada) {
     }
     fs.rmSync(tmp, { force: true });
   } else trocar(tmp, abs);
+  escreveu(abs);
   return versaoDe(texto);
 }
 
@@ -118,8 +120,12 @@ export function criarVault(raiz) {
     return lista;
   }
 
-  /** Árvore de pastas: `{ nome, caminho, tipo: "pasta", filhos }` e arquivos `{ nome, caminho, tipo }`. */
-  function arvore(tipoDe) {
+  /**
+   * Árvore de pastas: `{ nome, caminho, tipo: "pasta", filhos }` e arquivos `{ nome, caminho, tipo }`.
+   * `ordem` ({ pasta: [nomes] }) manda na ordem de cada pasta: os nomes listados primeiro, na ordem da lista;
+   * o resto depois, com pastas antes e por nome.
+   */
+  function arvore(tipoDe, ordem = {}) {
     const visita = (abs) => fs.readdirSync(abs, { withFileTypes: true })
       .filter((d) => !oculto(d.name) && !d.isSymbolicLink() && (d.isDirectory() || d.isFile()))
       .map((d) => {
@@ -130,7 +136,16 @@ export function criarVault(raiz) {
       })
       .sort((a, b) => (a.tipo === "pasta") !== (b.tipo === "pasta") ? (a.tipo === "pasta" ? -1 : 1)
         : a.nome.localeCompare(b.nome, "pt-BR", { numeric: true, sensitivity: "base" }));
-    return visita(real);
+    const ordenar = (itens, pasta) => {
+      const lista = Array.isArray(ordem?.[pasta]) ? ordem[pasta] : [];
+      const posicao = (nome) => { const i = lista.indexOf(nome); return i < 0 ? Infinity : i; };
+      for (const item of itens) if (item.filhos) item.filhos = ordenar(item.filhos, item.caminho);
+      return lista.length ? itens.map((item, i) => ({ item, i })).sort((a, b) => {
+        const pa = posicao(a.item.nome), pb = posicao(b.item.nome);
+        return pa === pb ? a.i - b.i : pa < pb ? -1 : 1;
+      }).map((x) => x.item) : itens;
+    };
+    return ordenar(visita(real), "");
   }
 
   return {
@@ -147,6 +162,30 @@ export function criarVault(raiz) {
       return texto === null ? null : { texto, versao: versaoDe(texto), mtime: fs.statSync(abs).mtimeMs };
     },
     lerBinario: (rel) => fs.readFileSync(absoluto(rel)),
+    /** Tamanho em bytes, ou null se não é arquivo. */
+    tamanho: (rel) => { const st = fs.statSync(absoluto(rel), { throwIfNoEntry: false }); return st?.isFile() ? st.size : null; },
+    ehPasta: (rel) => !!fs.statSync(absoluto(rel), { throwIfNoEntry: false })?.isDirectory(),
+    /** Move uma pasta inteira sem sobrescrever (Conflito se o destino existe). */
+    renomearPasta(de, para) {
+      const a = absoluto(de), b = absoluto(para);
+      if (fs.existsSync(b)) throw new Conflito(null);
+      fs.mkdirSync(path.dirname(b), { recursive: true });
+      fs.renameSync(a, b);
+    },
+    /** Apaga `rel` e as pastas dentro dele se não sobrou nenhum arquivo (nem oculto). Devolve se apagou. */
+    removerSeVazia(rel) {
+      const tira = (abs) => {
+        let vazio = true;
+        for (const d of fs.readdirSync(abs, { withFileTypes: true })) {
+          if (d.isDirectory() && !d.isSymbolicLink() && tira(path.join(abs, d.name))) continue;
+          vazio = false;
+        }
+        if (vazio) fs.rmdirSync(abs);
+        return vazio;
+      };
+      const abs = absoluto(rel);
+      return fs.statSync(abs, { throwIfNoEntry: false })?.isDirectory() ? tira(abs) : false;
+    },
     gravar: (rel, texto, esperada) => gravarAtomico(absoluto(rel), texto, esperada),
     mudar: (rel, mudar) => mudarArquivo(absoluto(rel), mudar),
     /** Renomeia sem sobrescrever (Conflito se o destino existe). */

@@ -13,7 +13,7 @@ if (raizAnterior && !raizAnterior.isConnected) dv.container.appendChild(raizAnte
 
 // ---------------------------------------------------------------------------
 // Calendário de tarefas (⏳ scheduled / 📅 due) do Projetos.md e, só para consulta,
-// das concluídas arquivadas em Recursos/Histórico.md (botão "Arquivar concluídas")
+// das concluídas arquivadas em Recursos/Arquivo.md (botão "Arquivar concluídas")
 // - Visões: mês, semana e dia, só dias úteis (config em .agents/flow.config.json);
 //   tarefas de dias de folga aparecem no dia útil anterior
 // - Visão dia: lista com checkbox, tarefa pai e árvore de subtarefas; no dia de
@@ -43,7 +43,7 @@ if (raizAnterior && !raizAnterior.isConnected) dv.container.appendChild(raizAnte
 // ---------------------------------------------------------------------------
 
 const SOURCE_PAGE = 'Prática/Projetos.md';
-const HISTORICO = 'Recursos/Histórico.md';
+const HISTORICO = 'Recursos/Arquivo.md';
 const ARQ_ORDEM = 'Prática/.ordem-do-dia.json';
 const ARQ_CONFIG = '.agents/flow.config.json';
 const EMOJI = { scheduled: '⏳', due: '📅' };
@@ -162,7 +162,7 @@ if (!page) dv.paragraph(`⚠️ Não encontrei o arquivo \`${SOURCE_PAGE}\`.`);
 
 const todas = page ? page.file.tasks.array() : [];
 const arquivadas = dv.page(HISTORICO)?.file.tasks.array() ?? [];
-// Identidade de uma tarefa no calendário: a linha no Projetos, ou `h<linha>` no Histórico
+// Identidade de uma tarefa no calendário: a linha no Projetos, ou `h<linha>` no Arquivo
 // (os dois arquivos repetem números de linha).
 const ref = (t) => (t.path === HISTORICO ? `h${t.line}` : t.line);
 const paiDe = (t) => (t.parent !== undefined && t.parent !== null ? tarefaPorLinha.get(ref({ path: t.path, line: t.parent })) : null);
@@ -525,7 +525,7 @@ async function criarTarefa(texto, tipo, chave, comDetalhes) {
     }
     tarefaPorLinha = new Map([...tarefaPorLinha].map(([l, t]) => [desloca(l), t]));
     estado.selecao = new Map([...estado.selecao].map(([k, v]) => {
-        const [l, ...resto] = k.split(':'); // `h<linha>` é do Histórico, que não muda
+        const [l, ...resto] = k.split(':'); // `h<linha>` é do Arquivo, que não muda
         return [[/^\d+$/.test(l) ? desloca(Number(l)) : l, ...resto].join(':'), v];
     }));
     registrarLocal(SOURCE_PAGE, idx, corpo(linha), tipo, chave);

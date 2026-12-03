@@ -1,10 +1,10 @@
 /* The line: a transparent input over a mirror that draws the parser's pieces in colour. */
 .creator__line {
   position: relative;
-  border-radius: 0.7rem;
-  border: 1px solid rgb(255 255 255 / 12%);
-  background: rgb(255 255 255 / 4%);
-  transition: border-color 120ms ease;
+  border-radius: var(--radius-70);
+  border: 1px solid var(--tint-12);
+  background: var(--tint-4);
+  transition: border-color var(--dur-120) var(--ease);
 }
 
 .creator__line--on {
@@ -40,37 +40,37 @@
 }
 
 .creator__input::selection {
-  background: rgb(232 184 75 / 30%);
+  background: var(--priority-30);
   color: transparent;
 }
 
 .creator__placeholder {
-  color: rgb(139 143 168 / 55%);
+  color: var(--muted-55);
 }
 
 /* Each recognized piece keeps its glyphs where the input has them: colour and a background only, no padding. */
 .creator__token {
-  border-radius: 0.25rem;
+  border-radius: var(--radius-25);
 }
 
 .creator__token--date,
 .creator__token--time {
-  color: var(--accent-main-strong);
-  background: rgb(232 184 75 / 16%);
+  color: var(--color-priority-strong);
+  background: var(--priority-16);
 }
 
 .creator__token--deadline {
-  color: #f0a39d;
-  background: rgb(196 112 106 / 22%);
+  color: var(--text-late);
+  background: var(--late-22);
 }
 
 .creator__token--area {
-  color: #7fd6ca;
-  background: rgb(79 182 168 / 18%);
+  color: var(--text-accent);
+  background: var(--accent-18);
 }
 
 .creator__token--miss {
-  color: var(--accent-amber);
+  color: var(--color-pending);
   background: none;
   text-decoration: underline dotted;
   text-underline-offset: 0.25em;
@@ -92,35 +92,35 @@
   align-items: center;
   gap: 0.35rem;
   padding: 0.35rem 0.75rem;
-  border-radius: 999px;
-  border: 1px solid rgb(255 255 255 / 12%);
-  background: rgb(255 255 255 / 5%);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--tint-12);
+  background: var(--tint-5);
   font-family: var(--font-mono);
   font-size: 0.78rem;
   color: var(--ink);
   cursor: pointer;
-  transition: border-color 120ms ease, background-color 120ms ease;
+  transition: border-color var(--dur-120) var(--ease), background-color var(--dur-120) var(--ease);
 }
 
 .creator__chip--gold {
-  color: var(--accent-main-strong);
-  border-color: rgb(232 184 75 / 35%);
+  color: var(--color-priority-strong);
+  border-color: var(--priority-35);
 }
 
 .creator__chip--rose {
-  color: #f0a39d;
-  border-color: rgb(196 112 106 / 45%);
+  color: var(--text-late);
+  border-color: var(--late-45);
 }
 
 .creator__chip--teal {
-  color: #7fd6ca;
-  border-color: rgb(79 182 168 / 40%);
+  color: var(--text-accent);
+  border-color: var(--accent-40);
 }
 
 .creator__chip--empty {
   color: var(--ink-muted);
   border-style: dashed;
-  border-color: rgb(255 255 255 / 16%);
+  border-color: var(--tint-16);
 }
 
 .creator__chip--on {
@@ -152,9 +152,9 @@
 
 .creator__search {
   padding: 0.55rem 0.8rem;
-  border-radius: 0.6rem;
+  border-radius: var(--radius-60);
   border: 1px solid var(--selection);
-  background: rgb(255 255 255 / 4%);
+  background: var(--tint-4);
   color: var(--ink);
   font-family: var(--font-display);
   font-size: 0.95rem;
@@ -162,7 +162,7 @@
 }
 
 .creator__search::placeholder {
-  color: rgb(139 143 168 / 60%);
+  color: var(--muted-60);
 }
 
 .creator__results {
@@ -177,7 +177,7 @@
 .creator__result {
   width: 100%;
   padding: 0.45rem 0.8rem;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-50);
   border: 1px solid transparent;
   background: none;
   color: var(--ink);
@@ -194,7 +194,7 @@
 
 .creator__result--on::after {
   content: ' ✓';
-  color: var(--accent-side);
+  color: var(--color-accent);
 }
 
 .creator__result-area {
@@ -212,5 +212,5 @@
   margin: 0;
   font-family: var(--font-mono);
   font-size: 0.75rem;
-  color: var(--accent-amber);
+  color: var(--color-pending);
 }

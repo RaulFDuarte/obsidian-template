@@ -11,7 +11,7 @@
   font-family: var(--font-mono);
   font-size: 0.75rem;
   letter-spacing: 0.2em;
-  color: var(--accent-main);
+  color: var(--color-priority);
 }
 
 .dashboard__label--secondary {
@@ -43,7 +43,7 @@
   align-items: center;
   gap: 0.75rem;
   padding: 0.75rem 1rem;
-  border-radius: 0.75rem;
+  border-radius: var(--radius-75);
   background: var(--surface);
 }
 
@@ -73,12 +73,12 @@
   flex: none;
   width: 0.55rem;
   height: 0.55rem;
-  border-radius: 999px;
-  background: var(--accent-main);
+  border-radius: var(--radius-pill);
+  background: var(--color-priority);
 }
 
 .dashboard__quest-dot--side {
-  background: var(--accent-side);
+  background: var(--color-accent);
 }
 
 .dashboard__quest-title {
@@ -117,12 +117,12 @@
   letter-spacing: 0.05em;
   text-transform: uppercase;
   padding: 0.3rem 0.6rem;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--ink-muted);
   background: transparent;
   color: var(--ink-muted);
   cursor: pointer;
-  transition: background-color 150ms ease, color 150ms ease;
+  transition: background-color var(--dur-150) var(--ease), color var(--dur-150) var(--ease);
 }
 
 .dashboard__quest-action:hover {
@@ -131,7 +131,7 @@
 }
 
 .dashboard__quest-action:focus-visible {
-  outline: 2px solid var(--accent-main);
+  outline: 2px solid var(--color-priority);
   outline-offset: 2px;
 }
 
@@ -150,12 +150,12 @@
   font-size: 1rem;
   font-weight: 500;
   padding: 0.9rem 1.5rem;
-  border-radius: 0.75rem;
+  border-radius: var(--radius-75);
   border: 1px solid transparent;
   background: var(--surface);
   color: var(--ink);
   cursor: pointer;
-  transition: background-color 150ms ease;
+  transition: background-color var(--dur-150) var(--ease);
 }
 
 .dashboard__button:hover:not(:disabled) {
@@ -163,7 +163,7 @@
 }
 
 .dashboard__button:focus-visible {
-  outline: 2px solid var(--accent-main);
+  outline: 2px solid var(--color-priority);
   outline-offset: 2px;
 }
 
@@ -173,13 +173,13 @@
 }
 
 .dashboard__button--primary {
-  background: var(--accent-main);
+  background: var(--color-priority);
   color: var(--bg);
   font-weight: 700;
 }
 
 .dashboard__button--primary:hover:not(:disabled) {
-  background: var(--accent-main-strong);
+  background: var(--color-priority-strong);
 }
 
 .dashboard__button--ghost {
@@ -229,7 +229,7 @@
 .dashboard__chip {
   gap: 0.5rem;
   padding: 0.4rem 0.8rem;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 
 .dashboard__chip .dashboard__quest-title {
@@ -248,7 +248,7 @@
   font-size: 0.8rem;
   font-weight: 500;
   padding: 0.4rem 0.8rem;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-50);
   border: 1px solid var(--ink-muted);
   background: transparent;
   color: var(--ink-muted);
@@ -260,17 +260,57 @@
 }
 
 .dashboard__small--primary {
-  border-color: var(--accent-main);
-  background: var(--accent-main);
+  border-color: var(--color-priority);
+  background: var(--color-priority);
   color: var(--bg);
 }
 
 .dashboard__small--primary:hover:not(:disabled) {
-  background: var(--accent-main-strong);
+  background: var(--color-priority-strong);
   color: var(--bg);
 }
 
 .dashboard__small:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+/* The routine opens softly: height and opacity, no jump of what is around it. */
+.dashboard__quests {
+  animation: dashboard-open var(--dur-220) var(--ease);
+}
+
+.dashboard__waiting {
+  display: grid;
+  grid-template-rows: 1fr;
+  width: 100%;
+  animation: dashboard-grow var(--dur-220) var(--ease);
+}
+
+.dashboard__waiting-inner {
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+@keyframes dashboard-open {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes dashboard-grow {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard__quests,
+  .dashboard__waiting {
+    animation: none;
+  }
 }

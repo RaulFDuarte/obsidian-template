@@ -17,7 +17,7 @@ Read `Prática/Projetos.md`, `Prática/Caixa de Entrada.md`, `Prática/Lembretes
 4. **Épicos parados**: open epics with no dated open subtask and no priority above normal.
 5. **Zumbis**: undated `🔽`/`⏬` tasks, vague one-liners with no context, items untouched across reviews.
 6. **Épicos concluídos**: parent `[ ]` with every child `[x]`/`[-]`.
-7. **Concluídas acumuladas**: only count them. Archiving is deterministic: the `🗄️ Arquivar concluídas` button at the top of Projetos (plugin `flow-inbox`) moves every finished subtree to `Recursos/Histórico.md`, mirroring the Projetos headings. Never move them by hand; if there are any, remind the user of the button in the report.
+7. **Concluídas acumuladas**: only count them. Archiving is deterministic: the `🗄️ Arquivar concluídas` button at the top of Projetos (plugin `flow-inbox`) moves every finished subtree to `Recursos/Arquivo.md`, mirroring the Projetos headings. Never move them by hand; if there are any, remind the user of the button in the report.
 8. **🌐 Abas do Navegador**: each pending tab item.
 9. **Links quebrados**: `[[...]]` in Projetos pointing to notes that don't exist.
 10. **Notas órfãs**: notes in `Prática/Tarefas/` (except `Brave/`) not linked from Projetos.

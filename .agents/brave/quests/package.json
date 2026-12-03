@@ -2,13 +2,14 @@
   "name": "quests-app",
   "private": true,
   "type": "module",
-  "description": "Nova aba do Brave do vault flow: hoje, missões, YouTube e leituras do dia. Ver README.md.",
+  "description": "Nova aba do Brave do vault flow: hoje, tarefas, YouTube e leituras do dia. Ver README.md.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
     "test": "if node -e \"process.exit(process.features.typescript ? 0 : 1)\"; then node --experimental-strip-types --test test/*.test.ts; else tsx --test test/*.test.ts; fi",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "tema": "tsx src/theme/exportar.ts"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",

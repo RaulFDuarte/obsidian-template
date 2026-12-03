@@ -1,14 +1,18 @@
-// Armazém das missões em Prática/Projetos.md: cada missão é uma linha de tarefa do Tasks (área `##` >
+// Armazém das tarefas em Prática/Projetos.md: cada tarefa é uma linha de tarefa do Tasks (área `##` >
 // épico > tarefa), com 🆔 como id estável. Só este arquivo conhece o formato: a fonte `projetos` e os
-// clientes falam de missões (id, texto, hora, datas, área, épico), então trocar o armazém (uma nota por
-// missão, por exemplo) é escrever outro módulo com a mesma interface (veja `criarArmazemProjetosMd`).
-// Toda escrita muda só as linhas da missão (o resto do arquivo volta byte a byte), põe 🆔 na linha e passa
+// clientes falam de tarefas (id, texto, hora, datas, área, épico), então trocar o armazém (uma nota por
+// tarefa, por exemplo) é escrever outro módulo com a mesma interface (veja `criarArmazemProjetosMd`).
+// Toda escrita muda só as linhas da tarefa (o resto do arquivo volta byte a byte), põe 🆔 na linha e passa
 // por `mudarProjetos` (gravação atômica que refaz a mudança se o Obsidian gravou no meio). A `versao` de uma
-// missão é o hash da linha: se ela mudou desde a leitura do cliente, nada é gravado (conflito).
+// tarefa é o hash da linha: se ela mudou desde a leitura do cliente, nada é gravado (conflito).
+// O Arquivo (Recursos/Arquivo.md, o mesmo formato) recebe os projetos arquivados; as ações que mexem em
+// mais de um arquivo ou na estrutura (áreas, agrupar, promover, arquivar, mover, excluir) devolvem um `desfazer`
+// (veja desfazer.mjs) para o Ctrl+Z da nova aba.
 // O leitor do Projetos é o mesmo do plugin flow-inbox e das fontes `missoes` e `agenda` (scripts/projetos.js).
 import crypto from "node:crypto";
 import { createRequire } from "node:module";
 import { horaDoTitulo } from "../fontes/agenda.mjs";
+import { criarDesfazer, merge3 } from "./desfazer.mjs";
 
 const require = createRequire(import.meta.url);
 const pj = require("../../scripts/projetos.js");
@@ -82,10 +86,10 @@ function indexar(texto) {
 }
 
 const contar = (nos) => nos.reduce((c, f) => {
-  const d = f.tarefa ? { total: 1, feitas: f.feita ? 1 : 0, abertas: f.aberta ? 1 : 0 } : { total: 0, feitas: 0, abertas: 0 };
+  const d = f.tarefa ? { total: 1, feitas: f.feita ? 1 : 0, abertas: f.aberta ? 1 : 0, canceladas: f.status === "-" ? 1 : 0 } : { total: 0, feitas: 0, abertas: 0, canceladas: 0 };
   const sub = contar(f.filhos);
-  return { total: c.total + d.total + sub.total, feitas: c.feitas + d.feitas + sub.feitas, abertas: c.abertas + d.abertas + sub.abertas };
-}, { total: 0, feitas: 0, abertas: 0 });
+  return { total: c.total + d.total + sub.total, feitas: c.feitas + d.feitas + sub.feitas, abertas: c.abertas + d.abertas + sub.abertas, canceladas: c.canceladas + d.canceladas + sub.canceladas };
+}, { total: 0, feitas: 0, abertas: 0, canceladas: 0 });
 
 function saida(n, idDoNo, resolver) {
   const linha = n.linhas[0];
@@ -128,7 +132,7 @@ function saida(n, idDoNo, resolver) {
   };
 }
 
-/** Áreas (títulos do Projetos, na ordem do arquivo) com as missões em árvore. */
+/** Áreas (títulos do Projetos, na ordem do arquivo) com as tarefas em árvore. */
 export function arvoreProjetos(texto, resolver = null) {
   const { raiz, idDoNo } = indexar(texto);
   const areas = [];
@@ -149,6 +153,23 @@ export function arvoreProjetos(texto, resolver = null) {
   };
   visita(raiz);
   return { versao: crypto.createHash("sha1").update(texto).digest("hex").slice(0, 16), areas };
+}
+
+/**
+ * Progresso de cada projeto: as tarefas concluídas do Arquivo com o mesmo título mais as concluídas que ainda
+ * estão no Projetos, sobre o total das duas. Só aqui se conta, o app lê `progresso` pronto.
+ */
+export function comProgresso(arvore, arquivo) {
+  const noArquivo = new Map(arquivo.areas.map((a) => [a.titulo, a.contagens]));
+  return {
+    ...arvore,
+    areas: arvore.areas.map((a) => {
+      const antigo = noArquivo.get(a.titulo) ?? { total: 0, feitas: 0, canceladas: 0 };
+      // Cancelada (`[-]`) não é trabalho a fazer: fora do total.
+      const canceladas = a.contagens.canceladas + antigo.canceladas;
+      return { ...a, progresso: { feitas: a.contagens.feitas + antigo.feitas, total: a.contagens.total + antigo.total - canceladas } };
+    }),
+  };
 }
 
 /** Uma tarefa da árvore pelo id (para devolver a versão nova depois de gravar). */
@@ -261,30 +282,210 @@ const MUDANCAS = {
   },
 };
 
+// --- Projetos (áreas): ordem, criar, agrupar, promover, arquivar -----------------------------------------
+// As áreas são as seções `##`. Os `---` entre elas ficam presos à posição (não à seção): mover uma área não
+// leva o separador junto, e tirar ou pôr uma não deixa separador sobrando nem faltando.
+
+const RE_SEP = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
+const ehSobra = (n) => n.tipo === "texto" && (n.linha.trim() === "" || RE_SEP.test(n.linha));
+const ultimoCorpo = (s) => (s.secoes.length ? ultimoCorpo(s.secoes.at(-1)) : s.corpo);
+const tituloLimpo = (s) => s.titulo.replace(/^#+\s*/, "").trim();
+const paiDe = (raiz, s) => secoes(raiz).find((x) => x.secoes.includes(s)) ?? null;
+const caudaPadrao = () => [{ tipo: "texto", linha: "" }, { tipo: "texto", linha: "---" }];
+
+function tirarCauda(s) {
+  const corpo = ultimoCorpo(s);
+  let k = corpo.length;
+  while (k > 0 && ehSobra(corpo[k - 1])) k--;
+  return corpo.splice(k);
+}
+
+/** Roda `mexer(lista, caudas)` nas seções filhas de `pai` (as caudas andam em paralelo, por posição). */
+function mexerSecoes(pai, mexer) {
+  const lista = pai.secoes;
+  const caudas = lista.map(tirarCauda);
+  const r = mexer(lista, caudas);
+  lista.forEach((s, i) => ultimoCorpo(s).push(...caudas[i]));
+  return r;
+}
+
+function inserirSecao(lista, caudas, k, s) {
+  lista.splice(k, 0, s);
+  const n = lista.length;
+  // No fim, a nova herda a cauda da última e a anterior ganha o separador.
+  caudas.splice(n === 1 ? 0 : k === n - 1 ? k - 1 : k, 0, n === 1 ? [] : caudaPadrao());
+}
+
+function retirarSecao(lista, caudas, k) {
+  const ultima = k === lista.length - 1 && lista.length > 1;
+  lista.splice(k, 1);
+  caudas.splice(ultima ? k - 1 : k, 1);
+}
+
+const todas = (nos) => nos.flatMap((n) => (n.tipo === "item" ? [n, ...todas(n.filhos)] : []));
+const tarefasDe = (nos) => todas(nos).filter((n) => partes(n.linhas[0]));
+const emAberto = (n) => /^\s*[-*+] \[[ /]\]/.test(n.linhas[0]);
+
+function novosIds(texto, quantos) {
+  const usados = new Set();
+  return Array.from({ length: quantos }, () => { let id; do id = novoId(texto); while (usados.has(id)); usados.add(id); return id; });
+}
+
+function reindentarFilhos(nos, para) {
+  for (const f of nos) reindentar(f, indentacao(f.linhas[0]), para);
+}
+
+/** Acrescenta a área arquivada ao Arquivo (no mesmo título, ou numa seção nova no fim), como o botão do plugin. */
+function juntarNoArquivo(texto, colhido) {
+  const raiz = pj.analisar(texto.replace(/\s+$/, ""));
+  const destino = acharArea(raiz, tituloLimpo(colhido));
+  if (destino) destino.corpo.splice(pj.posicaoFinal(destino.corpo), 0, ...colhido.corpo);
+  else {
+    const nova = { titulo: colhido.titulo, nivel: colhido.nivel, corpo: [...colhido.corpo], secoes: [] };
+    mexerSecoes(raiz, (l, c) => inserirSecao(l, c, l.length, nova));
+  }
+  return `${pj.serializar(raiz).replace(/^\n+/, "").replace(/\s+$/, "")}\n`;
+}
+
+// Mudanças em áreas e subárvores inteiras no texto do Projetos. `ix` é a leitura; devolvem null (ok) ou o motivo.
+const OPS_PROJETOS = {
+  criarArea(ix, { titulo }) {
+    if (acharArea(ix.raiz, titulo)) return "já existe um projeto com esse nome";
+    const nivel = ix.raiz.secoes.at(-1)?.nivel ?? 2;
+    const nova = { titulo: `${"#".repeat(nivel)} ${titulo}`, nivel, corpo: [], secoes: [] };
+    mexerSecoes(ix.raiz, (l, c) => inserirSecao(l, c, l.length, nova));
+    return null;
+  },
+
+  ordenarArea(ix, { area, antes, depois }) {
+    const s = acharArea(ix.raiz, area), ref = acharArea(ix.raiz, antes ?? depois);
+    if (!s || !ref) return "projeto não encontrado";
+    const pai = paiDe(ix.raiz, s);
+    if (paiDe(ix.raiz, ref) !== pai) return "projetos de níveis diferentes";
+    if (s === ref) return null;
+    mexerSecoes(pai, (l) => {
+      l.splice(l.indexOf(s), 1);
+      l.splice(l.indexOf(ref) + (depois ? 1 : 0), 0, s);
+    });
+    return null;
+  },
+
+  /** Cria um projeto cujas tarefas são os projetos escolhidos, com as tarefas deles como subtarefas. */
+  agrupar(ix, { areas, titulo }, c, hoje) {
+    const secs = areas.map((a) => acharArea(ix.raiz, a));
+    if (secs.some((s) => !s)) return "projeto não encontrado";
+    if (new Set(secs).size !== secs.length) return "projetos repetidos";
+    const pai = paiDe(ix.raiz, secs[0]);
+    if (secs.some((s) => paiDe(ix.raiz, s) !== pai || s.secoes.length)) return "só projetos do mesmo nível e sem subseções";
+    const solto = secs.find((s) => s.corpo.some((n) => n.tipo === "texto" && !ehSobra(n)));
+    if (solto) return `o projeto "${tituloLimpo(solto)}" tem texto solto: mova-o antes`;
+    const existente = acharArea(ix.raiz, titulo);
+    if (existente && !secs.includes(existente)) return "já existe um projeto com esse nome";
+    secs.sort((a, b) => pai.secoes.indexOf(a) - pai.secoes.indexOf(b));
+    const ids = novosIds(c.texto, secs.length);
+    const tarefas = secs.map((s, i) => {
+      const itens = s.corpo.filter((n) => n.tipo === "item");
+      reindentarFilhos(itens, "\t");
+      const completa = !tarefasDe(itens).some(emAberto);
+      let linha = `- [${completa ? "x" : " "}] ${tituloLimpo(s)} ➕ ${hoje} 🆔 ${ids[i]}`;
+      if (completa) linha = comCampo(linha, "✅", hoje);
+      return { tipo: "item", linhas: [linha], recuo: 0, filhos: itens };
+    });
+    const nova = { titulo: `${"#".repeat(secs[0].nivel)} ${titulo}`, nivel: secs[0].nivel, corpo: tarefas, secoes: [] };
+    mexerSecoes(pai, (l, caudas) => {
+      const k = l.indexOf(secs[0]);
+      for (const s of [...secs].reverse()) retirarSecao(l, caudas, l.indexOf(s));
+      inserirSecao(l, caudas, k, nova);
+    });
+    return null;
+  },
+
+  /** O contrário: a tarefa vira um projeto (depois do dela) e as subtarefas viram tarefas dele. */
+  promover(ix, { id }) {
+    const a = ix.porId.get(id);
+    if (!a) return "tarefa não encontrada";
+    if (ehGrupo(a.n.linhas[0])) return "tarefa de grupo não vira projeto";
+    const dono = secoes(ix.raiz).find((s) => s.titulo !== null && contemNo(s.corpo, a.n));
+    if (!dono) return "a tarefa não está num projeto";
+    const titulo = partes(a.n.linhas[0]).descricao.replace(/\s+/g, " ").trim();
+    if (!titulo) return "a tarefa não tem texto";
+    if (acharArea(ix.raiz, titulo)) return "já existe um projeto com esse nome";
+    a.lista.splice(a.lista.indexOf(a.n), 1);
+    reindentarFilhos(a.n.filhos, "");
+    const soltas = a.n.linhas.slice(1).filter((l) => l.trim()).map((l) => ({ tipo: "texto", linha: l.trim() }));
+    const nova = { titulo: `${"#".repeat(dono.nivel)} ${titulo}`, nivel: dono.nivel, corpo: [...soltas, ...a.n.filhos], secoes: [] };
+    const pai = paiDe(ix.raiz, dono);
+    mexerSecoes(pai, (l, caudas) => inserirSecao(l, caudas, l.indexOf(dono) + 1, nova));
+    return null;
+  },
+
+  /** Tira a área do Projetos e deixa o que vai para o Arquivo em `c.colhido`. */
+  arquivarArea(ix, { area }, c) {
+    const s = acharArea(ix.raiz, area);
+    if (!s) return "projeto não encontrado";
+    if (s.secoes.length) return "o projeto tem subseções";
+    const tarefas = tarefasDe(s.corpo.filter((n) => n.tipo === "item"));
+    if (!tarefas.length) return "o projeto não tem tarefas";
+    if (tarefas.some(emAberto)) return "ainda há tarefas abertas neste projeto";
+    if (tarefas.some((n) => /\[\[Prática\/Tarefas\/Brave\//.test(n.linhas[0]))) return "há grupos do Brave ainda abertos neste projeto";
+    mexerSecoes(paiDe(ix.raiz, s), (l, caudas) => {
+      retirarSecao(l, caudas, l.indexOf(s));
+      c.colhido = { titulo: s.titulo, nivel: s.nivel, corpo: s.corpo };
+    });
+    return null;
+  },
+};
+
+const contemNo = (nos, alvo) => nos.some((n) => n.tipo === "item" && (n === alvo || contemNo(n.filhos, alvo)));
+
+/** Mudanças numa tarefa que o Ctrl+Z da nova aba desfaz (as outras, como concluir, o usuário desfaz na hora). */
+const DESFAZIVEIS = new Set(["mover", "excluir"]);
+
 /**
- * Interface de um armazém de missões (o que a fonte `projetos` usa; outro armazém implementa a mesma):
- * - `arvore()` > `{ versao, areas }`; `missao(id)` > a missão ou null.
+ * Interface de um armazém de tarefas (o que a fonte `projetos` usa; outro armazém implementa a mesma):
+ * - `arvore()` > `{ versao, areas }`; `missao(id)` > a tarefa ou null.
  * - `criar({ texto, area?, epico?, agendada?, prazo?, hora? }, hoje)` > `{ ok, id, motivo? }`.
  * - `mudar(id, versao|null, mudanca, hoje)` > `{ ok, id, conflito?, missao?, motivo? }`, com `mudanca` uma de
  *   `{ tipo: "editar", texto }`, `{ tipo: "concluir" }`, `{ tipo: "reabrir" }`, `{ tipo: "excluir" }`,
  *   `{ tipo: "agendar", data?, prazo?, hora? }` (null apaga) e `{ tipo: "mover", destino }` (destino com um
  *   de `area`, `epico`, `antes`, `depois`).
  * - `fixarIds(ids)` > `{ ids, faltando }`: os ids definitivos (provisórios viram estáveis).
+ * - Projetos (áreas): `criarArea(titulo, hoje)`, `ordenarArea({ area, antes|depois }, hoje)`, `agrupar({ areas, titulo }, hoje)`,
+ *   `promover({ id, versao? }, hoje)`, `arquivarArea({ area })` (para o Arquivo), `apagarArquivo({ id|area, versao? })`.
+ *   `arquivo()` é a árvore do Arquivo (a mesma forma de `arvore()`).
+ * - Toda mudança estrutural (mover, excluir e as de áreas) devolve `desfazer: { token, rotulo }`; `desfazer(token)` > `{ ok, motivo? }`.
  *
- * ctx: `projetos()` (texto) e `mudarProjetos(fn)` (`fn(texto)` devolve o texto novo ou null), `resolver(link)`.
+ * ctx: `projetos()` (texto) e `mudarProjetos(fn)` (`fn(texto)` devolve o texto novo ou null), `resolver(link)`, e,
+ * para o Arquivo, `historico()` e `mudarHistorico(fn)` (o mesmo formato).
  */
 export function criarArmazemProjetosMd(ctx) {
   const resolver = ctx.resolver ?? null;
   const ler = () => ctx.projetos();
+  const desfazer = criarDesfazer({
+    projetos: { ler: ctx.projetos, mudar: ctx.mudarProjetos },
+    historico: { ler: () => ctx.historico?.() ?? "", mudar: (fn) => ctx.mudarHistorico(fn) },
+  });
+  const SEM_ARQUIVO = { ok: false, motivo: "o Arquivo não está disponível" };
+
+  /** Grava `fn(texto)` num dos arquivos e devolve o passo para o desfazer (null se nada mudou). */
+  async function gravarPasso(nome, mudar, fn) {
+    let passo = null;
+    await mudar((texto) => {
+      const depois = fn(texto);
+      passo = depois === null ? null : { nome, antes: texto, depois };
+      return depois;
+    });
+    return passo;
+  }
 
   async function mudar(id, versao, mudanca, hoje) {
-    let r = null;
+    let r = null, antes = null, depois = null;
     await ctx.mudarProjetos((texto) => {
       const ix = indexar(texto);
       const achado = ix.porId.get(id);
-      if (!achado) { r = { ok: false, motivo: "missão não encontrada" }; return null; }
+      if (!achado) { r = { ok: false, motivo: "tarefa não encontrada" }; return null; }
       if (versao && versaoLinha(achado.n.linhas[0]) !== versao) {
-        r = { ok: false, conflito: true, motivo: "a missão mudou desde a última leitura", missao: tarefaPorId(texto, id, resolver) };
+        r = { ok: false, conflito: true, motivo: "a tarefa mudou desde a última leitura", missao: tarefaPorId(texto, id, resolver) };
         return null;
       }
       // O 🆔 do Tasks não aceita o sufixo de repetidos: grava o id sem hífen.
@@ -293,8 +494,11 @@ export function criarArmazemProjetosMd(ctx) {
       const motivo = MUDANCAS[mudanca.tipo](achado, mudanca, { hoje: () => hoje }, ix);
       if (motivo) { r = { ok: false, motivo }; return null; }
       r = { ok: true, id: final };
-      return pj.serializar(ix.raiz);
+      depois = pj.serializar(ix.raiz);
+      antes = texto;
+      return depois;
     });
+    if (r?.ok && DESFAZIVEIS.has(mudanca.tipo)) r.desfazer = desfazer.registrar(mudanca.tipo, [{ nome: "projetos", antes, depois }]);
     return r;
   }
 
@@ -330,11 +534,87 @@ export function criarArmazemProjetosMd(ctx) {
     return { ids: ids.map((i) => finais.get(i) ?? null), faltando };
   }
 
+  /** Mudança estrutural no Projetos (áreas, subárvores): `OPS_PROJETOS[nome]`, com o desfazer da última. */
+  async function estrutural(nome, params, hoje, rotulo = nome) {
+    let r = null;
+    const passo = await gravarPasso("projetos", ctx.mudarProjetos, (texto) => {
+      const ix = indexar(texto);
+      if (params.id !== undefined) {
+        const achado = ix.porId.get(params.id);
+        if (achado && params.versao && versaoLinha(achado.n.linhas[0]) !== params.versao) {
+          r = { ok: false, conflito: true, motivo: "a tarefa mudou desde a última leitura" };
+          return null;
+        }
+      }
+      const motivo = OPS_PROJETOS[nome](ix, params, { texto }, hoje);
+      if (motivo) { r = { ok: false, motivo }; return null; }
+      r = { ok: true };
+      return pj.serializar(ix.raiz);
+    });
+    if (r?.ok) r.desfazer = desfazer.registrar(rotulo, passo ? [passo] : []);
+    return r;
+  }
+
+  /** Projeto concluído: sai do Projetos e entra no Arquivo, com o mesmo título. */
+  async function arquivarArea(params) {
+    if (!ctx.mudarHistorico) return SEM_ARQUIVO;
+    const c = {};
+    let r = null;
+    const passo1 = await gravarPasso("projetos", ctx.mudarProjetos, (texto) => {
+      const ix = indexar(texto);
+      const motivo = OPS_PROJETOS.arquivarArea(ix, params, c);
+      if (motivo) { r = { ok: false, motivo }; return null; }
+      r = { ok: true };
+      return pj.serializar(ix.raiz);
+    });
+    if (!r.ok) return r;
+    try {
+      const passo2 = await gravarPasso("historico", ctx.mudarHistorico, (texto) => juntarNoArquivo(texto, c.colhido));
+      r.desfazer = desfazer.registrar("arquivar", [passo1, passo2]);
+    } catch (e) {
+      console.error("arquivar: não gravou o Arquivo:", e.message);
+      await ctx.mudarProjetos((atual) => { const m = merge3(passo1.depois, passo1.antes, atual); return m.limpo ? m.texto : null; });
+      return { ok: false, motivo: "não consegui gravar o Arquivo" };
+    }
+    return r;
+  }
+
+  /** Apaga de vez do Arquivo uma tarefa (`id`) ou um projeto inteiro (`area`). */
+  async function apagarArquivo({ id, area, versao }) {
+    if (!ctx.mudarHistorico) return SEM_ARQUIVO;
+    let r = null;
+    const passo = await gravarPasso("historico", ctx.mudarHistorico, (texto) => {
+      const ix = indexar(texto);
+      if (area !== undefined) {
+        const s = area ? acharArea(ix.raiz, area) : null;
+        if (!s) { r = { ok: false, motivo: "projeto não encontrado" }; return null; }
+        mexerSecoes(paiDe(ix.raiz, s), (l, caudas) => retirarSecao(l, caudas, l.indexOf(s)));
+      } else {
+        const a = ix.porId.get(id);
+        if (!a) { r = { ok: false, motivo: "tarefa não encontrada" }; return null; }
+        if (versao && versaoLinha(a.n.linhas[0]) !== versao) { r = { ok: false, conflito: true, motivo: "a tarefa mudou desde a última leitura" }; return null; }
+        a.lista.splice(a.lista.indexOf(a.n), 1);
+      }
+      r = { ok: true };
+      return `${pj.serializar(ix.raiz).replace(/\s+$/, "")}\n`;
+    });
+    if (r?.ok) r.desfazer = desfazer.registrar("apagar", passo ? [passo] : []);
+    return r;
+  }
+
   return {
-    arvore: () => arvoreProjetos(ler(), resolver),
+    arvore: () => comProgresso(arvoreProjetos(ler(), resolver), arvoreProjetos(ctx.historico?.() ?? "", resolver)),
+    arquivo: () => arvoreProjetos(ctx.historico?.() ?? "", resolver),
     missao: (id) => tarefaPorId(ler(), id, resolver),
     criar,
     mudar,
     fixarIds,
+    criarArea: (titulo, hoje) => estrutural("criarArea", { titulo }, hoje, "criar projeto"),
+    ordenarArea: (p, hoje) => estrutural("ordenarArea", p, hoje, "mover"),
+    agrupar: (p, hoje) => estrutural("agrupar", p, hoje),
+    promover: (p, hoje) => estrutural("promover", p, hoje),
+    arquivarArea,
+    apagarArquivo,
+    desfazer: (token) => desfazer.desfazer(token),
   };
 }

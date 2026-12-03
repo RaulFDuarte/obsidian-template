@@ -7,11 +7,21 @@
 
 import { useEffect, useState } from 'react';
 import { localDate, nextPostpone } from './backlog.ts';
-import { addNote, endFocus, fetchFocus, goToGroup, isInsideExtension, openItem, postponeItem, type Focus } from './flowBrave.ts';
+import {
+  addNote, endFocus, fetchFocus, goToGroup, isInsideExtension, openItem, postponeAndEndFocus, type Focus, type FocusOrigin,
+} from './flowBrave.ts';
+
+/** The day the postpone picker opens on (the ladder's step) and the count that goes with it. */
+export interface PostponeSuggestion {
+  reviewOn: string;
+  postponeCount: number;
+}
 
 export function useFocus(onNotice: (text: string) => void) {
   const [focus, setFocus] = useState<Focus | undefined | 'loading'>(isInsideExtension() ? 'loading' : undefined);
   const [notice, setNotice] = useState<string>();
+  /** The day picker of "Adiar" is open (the focus goes on until a day is chosen). */
+  const [postponing, setPostponing] = useState<PostponeSuggestion>();
 
   useEffect(() => {
     if (isInsideExtension()) void fetchFocus().then((current) => setFocus(current ?? undefined));
@@ -28,11 +38,11 @@ export function useFocus(onNotice: (text: string) => void) {
     return () => window.clearInterval(timer);
   }, [active]);
 
-  /** Opens a mission: its group (a task first becomes one) and the focus on it. */
-  const start = (id: string, title: string) => {
+  /** Opens a mission: its group (a task first becomes one) and the focus on it. `origin`: where to go back to when it ends. */
+  const start = (id: string, title: string, origin?: FocusOrigin) => {
     setFocus({ id, title, startedAt: new Date().toISOString() });
     setNotice(undefined);
-    void openItem(id).then((result) => {
+    void openItem(id, origin).then((result) => {
       if (result.ok) return setNotice(result.warnings.join(' ') || undefined);
       setFocus(undefined);
       onNotice(`Não consegui abrir "${title}": ${result.warnings.join(' ')}`);
@@ -42,17 +52,27 @@ export function useFocus(onNotice: (text: string) => void) {
   const actions = {
     end: () => {
       setFocus(undefined);
+      setPostponing(undefined);
       void endFocus().then((result) => {
         if (result.warnings.length) onNotice(result.warnings.join(' '));
       });
     },
-    /** Out of sight for a few days (the short ladder when it's high priority), and the focus ends. */
-    postpone: (high: boolean) => {
-      if (!active) return;
-      const next = nextPostpone({ postponeCount: 0 }, localDate(new Date()), high);
+    /** "Adiar": asks for the day first (the ladder's step is the suggestion); nothing is written until it is chosen. */
+    askPostpone: (high: boolean) => {
+      if (active) setPostponing(nextPostpone({ postponeCount: 0 }, localDate(new Date()), high));
+    },
+    cancelPostpone: () => setPostponing(undefined),
+    /** The day was chosen: out of sight until then, and the focus ends. */
+    confirmPostpone: (reviewOn: string) => {
+      if (!active || !postponing) return;
       const id = focus.id;
-      setFocus(undefined);
-      void postponeItem(id, next.reviewOn, next.postponeCount).then(() => endFocus());
+      const { postponeCount } = postponing;
+      setPostponing(undefined);
+      void postponeAndEndFocus(id, reviewOn, postponeCount).then((result) => {
+        if (!result.ok) return onNotice(`Não consegui adiar: ${result.warnings.join(' ')}`);
+        setFocus(undefined);
+        if (result.warnings.length) onNotice(result.warnings.join(' '));
+      });
     },
     goToGroup: () => {
       if (!active) return;
@@ -62,5 +82,5 @@ export function useFocus(onNotice: (text: string) => void) {
     addNote: async (text: string) => (active ? (await addNote(focus.id, text)).ok : false),
   };
 
-  return { focus, notice, start, actions } as const;
+  return { focus, notice, postponing, start, actions } as const;
 }

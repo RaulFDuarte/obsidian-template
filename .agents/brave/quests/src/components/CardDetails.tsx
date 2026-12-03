@@ -1,7 +1,7 @@
 import type { SubItem } from '../flowBrave.ts';
 import './CardDetails.css';
 
-/** What a selected card shows when it grows (Hoje and Missões). */
+/** What a selected card shows when it grows (Hoje and Tarefas). */
 export type CardDetails =
   | { kind: 'items'; items: SubItem[] }
   | { kind: 'tabs'; tabs: string[] }

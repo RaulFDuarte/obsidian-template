@@ -16,6 +16,7 @@ import http from "node:http";
 import { gerenciada } from "../modelo.mjs";
 import { criarRotina, lerRotinas, linhasHistorico, marcarNaRotina, ultimasVezes, zerarRotina } from "../fontes/rotina.mjs";
 import { criarYoutube } from "../fontes/youtube.mjs";
+import { LEITURAS } from "../fontes/dodia.mjs";
 import { extrairInicial, extrairVideos } from "../extension/youtube.js";
 import { continuacao, paginaInicial } from "./youtube-falso.mjs";
 
@@ -212,17 +213,23 @@ test("backlog: só notas vivas, campos do frontmatter e tocado com recuo para o 
 test("ação: cada fonte valida as próprias, só formatos válidos passam", () => {
   const eco = (p) => p;
   const backlog = criarMissoes({ estado: path.join(os.tmpdir(), "nao-existe-missoes.json"), hoje: () => "2026-11-30" });
-  const foco = criarFoco({ encerrar: eco, irAoGrupo: eco });
+  const foco = criarFoco({ encerrar: eco, irAoGrupo: eco, retorno: () => null, consumirRetorno: eco });
   const youtube = criarYoutube({ cache: null, conectado: () => false, desatualizada: () => null });
   const ler = (fonte, c) => lerAcao(fonte, c)?.parametros ?? null;
-  assert.deepEqual(ler(backlog, { acao: "abrir", id: "x" }), { id: "x", aba: null });
-  assert.deepEqual(ler(backlog, { acao: "abrir", id: "x", aba: 42 }), { id: "x", aba: 42 });
+  assert.deepEqual(ler(backlog, { acao: "abrir", id: "x" }), { id: "x", aba: null, origem: null });
+  assert.deepEqual(ler(backlog, { acao: "abrir", id: "x", aba: 42 }), { id: "x", aba: 42, origem: null });
+  assert.deepEqual(ler(backlog, { acao: "abrir", id: "x", origem: { tipo: "projetos", missao: "abc123" } }), { id: "x", aba: null, origem: { tipo: "projetos", missao: "abc123" } });
+  assert.deepEqual(ler(backlog, { acao: "abrir", id: "x", origem: { tipo: "projetos", missao: null } }).origem, { tipo: "projetos", missao: null });
+  assert.equal(ler(backlog, { acao: "abrir", id: "x", origem: { tipo: "outra", missao: "a" } }).origem, null);
+  assert.equal(ler(backlog, { acao: "abrir", id: "x", origem: { tipo: "projetos", missao: "a\nb" } }).origem, null);
   assert.equal(ler(backlog, { acao: "abrir", id: "x", aba: "42" }), null);
   assert.equal(ler(backlog, { acao: "abrir", id: "x", aba: -1 }), null);
   assert.deepEqual(ler(backlog, { acao: "concluir", id: "x" }), { id: "x" });
   assert.deepEqual(ler(backlog, { acao: "manter", id: "x" }), { id: "x" });
   assert.equal(ler(backlog, { acao: "manter", id: "t-abc123" }), null); // só grupos são excluídos
   assert.deepEqual(ler(backlog, { acao: "adiar", id: "x", revisar: "2026-12-02", adiamentos: 1 }), { id: "x", revisar: "2026-12-02", adiamentos: 1 });
+  assert.deepEqual(ler(backlog, { acao: "adiar", id: "x", revisar: "2026-12-02 14:30", adiamentos: 1 }), { id: "x", revisar: "2026-12-02 14:30", adiamentos: 1 });
+  assert.equal(ler(backlog, { acao: "adiar", id: "x", revisar: "2026-12-02 25:30", adiamentos: 1 }), null);
   assert.equal(ler(backlog, { acao: "adiar", id: "x", revisar: "2026-12-02\nestado: apagado", adiamentos: 1 }), null);
   assert.equal(ler(backlog, { acao: "adiar", id: "x", revisar: "2026-12-02", adiamentos: 0 }), null);
   assert.equal(ler(backlog, { acao: "arquivar", id: "x" }), null);
@@ -239,7 +246,17 @@ test("ação: cada fonte valida as próprias, só formatos válidos passam", () 
   assert.deepEqual(ler(youtube, { acao: "remover", videoId: "fOT0BUpITw8" }), { videoId: "fOT0BUpITw8" });
   assert.equal(ler(youtube, { acao: "remover", videoId: "../x" }), null);
   assert.deepEqual(ler(foco, { acao: "encerrar" }), {});
+  assert.deepEqual(ler(foco, { acao: "retornoLido" }), {});
   assert.equal(ler(foco, null), null);
+});
+
+test("foco: a volta para onde começou aparece nos dados e some depois de lida", async () => {
+  let retorno = { origem: { tipo: "projetos", missao: "abc123" }, titulo: "Grupo" };
+  const foco = criarFoco({ foco: () => null, retorno: () => retorno, consumirRetorno: () => { retorno = null; }, encerrar: () => ({}), irAoGrupo: () => ({}) });
+  assert.deepEqual(foco.dados(), { foco: null, retorno: { origem: { tipo: "projetos", missao: "abc123" }, titulo: "Grupo" } });
+  const lida = lerAcao(foco, { acao: "retornoLido" });
+  assert.deepEqual(await lida.fazer(lida.parametros), { ok: true });
+  assert.equal(foco.dados().retorno, null);
 });
 
 test("cache: responde na hora, busca em segundo plano quando velho e espera depois de falhar", async () => {
@@ -365,7 +382,8 @@ test("rotina: virada do dia grava o histórico, zera a nota e só uma vez", () =
 
 const s = (id, ativa, largura) => ({ id, ativa, largura });
 test("config: seções conhecidas uma vez, as novas entram ativas no fim, nomes antigos valem, listas validadas", () => {
-  const vazia = { favoritosNoTopo: 10, cidade: null, canais: [], feeds: [], leiturasFixas: ["wikipedia", "leetcode"], semanaGrade: false };
+  const leituras = LEITURAS.map((l) => ({ id: l.id, estado: ["wikipedia", "leetcode"].includes(l.id) ? "fixa" : "rodizio" }));
+  const vazia = { favoritosNoTopo: 10, cidade: null, canais: [], leituras, leiturasEmRodizio: 1, semanaGrade: false, tema: { preset: "quests" } };
   assert.deepEqual(normalizar(), { secoes: [s("hoje", true, 3), s("missoes", true, 4), s("youtube", true, 3), s("dodia", true, 2)], ...vazia });
   assert.deepEqual(normalizar({
     secoes: [{ id: "youtube", ativa: false }, { id: "x" }, { id: "youtube" }, { id: "backlog", largura: 6 }, { id: "rotina", largura: 40 }],
@@ -374,14 +392,25 @@ test("config: seções conhecidas uma vez, as novas entram ativas no fim, nomes 
   }), {
     secoes: [s("youtube", false, 3), s("missoes", true, 6), s("hoje", true, 3), s("dodia", true, 2)],
     favoritosNoTopo: 10, cidade: null,
-    apps: [{ nome: "A", url: "https://a.b" }], canais: [{ url: "https://www.youtube.com/@x" }], feeds: [], leiturasFixas: ["wikipedia", "leetcode"], semanaGrade: false,
+    apps: [{ nome: "A", url: "https://a.b" }], canais: [{ url: "https://www.youtube.com/@x" }], leituras, leiturasEmRodizio: 1, semanaGrade: false, tema: { preset: "quests" },
   });
-  const ok = { secoes: [s("missoes", true, 4), s("hoje", false, 3), s("youtube", true, 3), s("dodia", true, 2)], favoritosNoTopo: 10, cidade: null, canais: [], feeds: [{ nome: "Q", url: "https://q.org/feed" }], leiturasFixas: ["hn"], semanaGrade: false };
+  const ok = { secoes: [s("missoes", true, 4), s("hoje", false, 3), s("youtube", true, 3), s("dodia", true, 2)], favoritosNoTopo: 10, cidade: null, canais: [], leituras: [{ id: "hn", estado: "fixa" }, { nome: "Q", url: "https://q.org/feed", estado: "rodizio" }], leiturasEmRodizio: 1, semanaGrade: false, tema: { preset: "quests" } };
   assert.deepEqual(lerConfigEnviada(ok), ok);
   // a grade da semana: booleano; sem a chave (página antiga), lista por dia
   assert.deepEqual(lerConfigEnviada({ ...ok, semanaGrade: true }), { ...ok, semanaGrade: true });
   assert.deepEqual(lerConfigEnviada({ ...ok, semanaGrade: undefined }), ok);
   assert.equal(lerConfigEnviada({ ...ok, semanaGrade: "sim" }), null);
+  // o tema: preset conhecido e ajustes válidos; sem a chave (página antiga) vale o padrão; inválido recusa
+  const tema = { preset: "claro", acento: "#0b6b62", fundo: { tipo: "degrade", de: "#000000", para: "#223344" }, desfoque: 150 };
+  assert.deepEqual(lerConfigEnviada({ ...ok, tema }), { ...ok, tema });
+  assert.deepEqual(lerConfigEnviada({ ...ok, tema: { preset: "grafite", fundo: { tipo: "imagem", url: "https://x.org/a.jpg" } } }).tema, { preset: "grafite", fundo: { tipo: "imagem", url: "https://x.org/a.jpg" } });
+  assert.deepEqual(lerConfigEnviada({ ...ok, tema: undefined }), ok);
+  for (const ruim of [{ preset: "neon" }, { preset: "quests", acento: "vermelho" }, { preset: "quests", desfoque: 130 }, { preset: "quests", fundo: { tipo: "imagem", url: "javascript:alert(1)" } }, { preset: "quests", fundo: { tipo: "imagem", url: 'https://x.org/a")}' } }, { preset: "quests", fundo: { tipo: "degrade", de: "#fff", para: "#000000" } }]) {
+    assert.equal(lerConfigEnviada({ ...ok, tema: ruim }), null, JSON.stringify(ruim));
+  }
+  // gravada à mão com lixo: normaliza sem derrubar
+  assert.deepEqual(normalizar({ tema: { preset: "neon", acento: "#0B6B62" } }).tema, { preset: "quests" });
+  assert.deepEqual(normalizar({ tema: { preset: "claro", acento: "#0B6B62", desfoque: 7 } }).tema, { preset: "claro", acento: "#0b6b62" });
   // apps migrados (vazios ou ausentes): a chave some; ainda por migrar, continua
   assert.deepEqual(lerConfigEnviada({ ...ok, apps: [] }), ok);
   assert.deepEqual(lerConfigEnviada({ ...ok, apps: [{ nome: "A", url: "https://a.b" }] }), { ...ok, apps: [{ nome: "A", url: "https://a.b" }] });
@@ -401,7 +430,7 @@ test("config: seções conhecidas uma vez, as novas entram ativas no fim, nomes 
   assert.equal(lerConfigEnviada({ ...ok, apps: [{ nome: "x", url: "file:///etc/passwd" }] }), null);
   assert.equal(lerConfigEnviada({ ...ok, secoes: [s("missoes", "sim", 4), ...ok.secoes.slice(1)] }), null);
   assert.equal(lerConfigEnviada({ ...ok, secoes: [s("missoes", true, 1), ...ok.secoes.slice(1)] }), null);
-  assert.equal(lerConfigEnviada({ ...ok, feeds: undefined }), null);
+  assert.equal(lerConfigEnviada({ ...ok, leituras: undefined }), null);
 });
 
 test("config: gravar preserva as outras chaves e recusa arquivo ilegível", () => {
@@ -490,7 +519,7 @@ const PROJ = [
   "",
 ].join("\n");
 
-test("missões: folhas sem data, épicos e grupos de fora, ids estáveis e distintos", async () => {
+test("tarefas: folhas sem data, épicos e grupos de fora, ids estáveis e distintos", async () => {
   const { projetosJs } = await import("../fontes/missoes.mjs");
   const { semData, datadas } = projetosJs.missoes(PROJ);
   assert.deepEqual(semData.map((t) => [t.titulo, t.categoria, t.epico]), [["solta", null, null], ["tirar fotos", "Casa", "Épico"], ["tirar fotos", "Casa", "Outro"]]);
@@ -509,7 +538,7 @@ test("missões: folhas sem data, épicos e grupos de fora, ids estáveis e disti
   assert.equal(projetosJs.agendarTarefa(PROJ, "naoexiste", "2026-12-01"), null);
 });
 
-test("missões: tarefas no formato dos grupos, com estado próprio e 'parada desde' da criação", () => {
+test("tarefas: tarefas no formato dos grupos, com estado próprio e 'parada desde' da criação", () => {
   const r = itensTarefas([{ id: "abc", titulo: "solta", categoria: "Casa", epico: null, criada: "2026-11-10" }, { id: "def", titulo: "nova", categoria: null, epico: "É", criada: null }],
     { abc: { prioridade: 1531, revisar: "2026-12-01", adiamentos: 1 }, def: { vistaEm: Date.UTC(2026, 10, 20) } }, Date.UTC(2026, 10, 30));
   assert.deepEqual(r.map((t) => [t.id, t.tipo, t.prioridade, t.revisar, t.adiamentos, t.tocadoEm.slice(0, 10)]), [["t-abc", "tarefa", 1531, "2026-12-01", 1, "2026-11-10"], ["t-def", "tarefa", 1500, null, 0, "2026-11-20"]]);
@@ -531,7 +560,7 @@ test("rss: RSS e Atom, com entidades e CDATA", async () => {
   assert.deepEqual(lerFeed(atom)[0], { titulo: "Vídeo", url: "https://www.youtube.com/watch?v=abc123def", resumo: "", data: "2026-11-27T08:00:00+00:00", imagem: null, videoId: "abc123def", thumb: null, canal: "Canal" });
 });
 
-test("página de missão é aba gerenciada; outras páginas da extensão não", () => {
+test("página de tarefa é aba gerenciada; outras páginas da extensão não", () => {
   assert.ok(gerenciada(`chrome-extension://${"a".repeat(32)}/quests/index.html?missao=ab12cd34`));
   assert.ok(!gerenciada(`chrome-extension://${"a".repeat(32)}/quests/index.html`));
   assert.ok(!gerenciada("chrome://newtab/"));
@@ -608,7 +637,7 @@ test("tempo: falha vira erro, sem previsão", async () => {
   f.fechar();
 });
 
-// --- Ciclo da missão: grupo excluído no Brave, reabrir e manter ------------------------------------------
+// --- Ciclo da tarefa: grupo excluído no Brave, reabrir e manter ------------------------------------------
 
 const MISSAO = (id) => `chrome-extension://${"a".repeat(32)}/quests/index.html?missao=${id}`;
 const excluidoBase = { arquivo: "G", titulo: "G", cor: "red", estado: "apagado", itens: i("a", "b"), groupId: 7 };
@@ -624,7 +653,7 @@ test("grupo excluído: a nota fica como apagada, sem criar nem fechar nada", () 
   assert.equal(r.grava[0].estado, "apagado");
   assert.deepEqual(r.grava[0].itens.map((x) => x.url), ["a", "b"]);
 });
-test("grupo excluído reaberto sem a aba da missão: o ciclo recria o grupo com as abas da nota", () => {
+test("grupo excluído reaberto sem a aba da tarefa: o ciclo recria o grupo com as abas da nota", () => {
   const r = planoExcluido({ notas: [{ id: "n", arquivo: "G", cor: "red", estado: "", itens: i("a", "b"), resto: "", extras: [] }] });
   assert.deepEqual(r.comando.grupos, [{ groupId: null, titulo: "G", cor: "red", itens: [{ url: "a" }, { url: "b" }] }]);
   assert.equal(r.novoEstado.grupos.n.estado, "aberto");
@@ -658,7 +687,7 @@ test("Projetos: status trocado só na tarefa do grupo e só a partir do status e
   assert.equal(statusTarefa(em, "G"), "/");
 });
 
-test("missões: grupo excluído espera a decisão no topo; mantido vira missão comum; C conclui", async () => {
+test("tarefas: grupo excluído espera a decisão no topo; mantido vira tarefa comum; C conclui", async () => {
   const pasta = fs.mkdtempSync(path.join(os.tmpdir(), "flow-l2-"));
   let projetos = "- [/] [[Prática/Tarefas/Brave/Sumiu|Sumiu]] 🆔 aaa111\n- [ ] [[Prática/Tarefas/Brave/Viva|Viva]] 🆔 bbb222\n- [ ] solta\n";
   const notas = [
@@ -679,7 +708,7 @@ test("missões: grupo excluído espera a decisão no topo; mantido vira missão 
 
   assert.deepEqual(await lerAcao(m, { acao: "manter", id: "s1" }).fazer({ id: "s1" }), { ok: true });
   assert.ok(projetos.startsWith("- [ ] [[Prática/Tarefas/Brave/Sumiu|Sumiu]] 🆔 aaa111"));
-  assert.deepEqual(ids().filter(([id]) => id === "s1"), [["s1", null]]); // missão comum, sem o aviso
+  assert.deepEqual(ids().filter(([id]) => id === "s1"), [["s1", null]]); // tarefa comum, sem o aviso
   assert.equal((await m.acoes.manter.fazer({ id: "v1" })).ok, false); // grupo vivo não é excluído
 
   projetos = projetos.replace("- [ ] [[Prática/Tarefas/Brave/Sumiu", "- [/] [[Prática/Tarefas/Brave/Sumiu");
@@ -689,7 +718,7 @@ test("missões: grupo excluído espera a decisão no topo; mantido vira missão 
   fs.rmSync(pasta, { recursive: true, force: true });
 });
 
-// --- L7: adiar um bloco da rotina só hoje; abrir uma tarefa agendada como missão --------------------------
+// --- L7: adiar um bloco da rotina só hoje; abrir uma tarefa agendada como tarefa --------------------------
 
 test("rotina: adiar um bloco vale só hoje, no estado, e null volta ao horário da nota", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rotina-adiar-"));
@@ -715,17 +744,46 @@ test("rotina: adiar um bloco vale só hoje, no estado, e null volta ao horário 
   fs.rmSync(dir, { recursive: true });
 });
 
-test("missões: abrir uma tarefa agendada (Hoje) faz dela um grupo, como a sem data", async () => {
+test("tarefas: abrir uma tarefa agendada (Hoje) faz dela um grupo, como a sem data", async () => {
   const pasta = fs.mkdtempSync(path.join(os.tmpdir(), "flow-l7-"));
   const projetos = "- [ ] Dentista 9h ⏳ 2026-12-01 🆔 ddd111\n- [ ] [[Prática/Tarefas/Brave/G|G]] ⏳ 2026-12-01 🆔 ggg111\n";
   const criados = [];
+  const abertos = [];
   const m = criarMissoes({
-    notas: () => [], tocados: () => ({}), mtime: () => 0, projetos: () => projetos, statusTarefa: () => " ",
+    notas: () => [{ id: "gid", arquivo: "G", estado: "aberto", itens: [], resto: "" }], tocados: () => ({}), mtime: () => 0, projetos: () => projetos, statusTarefa: () => " ",
     estado: path.join(pasta, "missoes.json"), hoje: () => "2026-12-01", mudarProjetos: async () => true,
     criarGrupo: (tarefa, aba) => { criados.push([tarefa.id, tarefa.titulo, aba]); return { ok: true }; },
+    abrirGrupo: (id, aba) => { abertos.push([id, aba]); return { ok: true }; },
   });
   assert.deepEqual(await m.acoes.abrir.fazer({ id: "t-ddd111", aba: 3 }), { ok: true });
   assert.deepEqual(criados, [["ddd111", "Dentista 9h", 3]]);
-  assert.equal((await m.acoes.abrir.fazer({ id: "t-ggg111", aba: 3 })).ok, false); // já é grupo: abre pelo id da nota
+  // Já é grupo (aberta pelo calendário, de um dia que a agenda de hoje não lista): abre o grupo, não cria outro.
+  assert.deepEqual(await m.acoes.abrir.fazer({ id: "t-ggg111", aba: 3 }), { ok: true });
+  assert.deepEqual(abertos, [["gid", 3]]);
+  assert.equal(criados.length, 1);
   fs.rmSync(pasta, { recursive: true, force: true });
+});
+
+test("youtube: o U dispara a leitura e responde na hora; a lista nova chega depois, sem esconder a antiga", async () => {
+  let lista = [{ id: "aaaaaa1", titulo: "velho", canal: "c", duracao: "1:00", thumb: "", url: "u1" }];
+  let liberar;
+  const portao = () => new Promise((ok) => { liberar = ok; });
+  let espera = Promise.resolve();
+  const youtube = criarYoutube({ cache: null, conectado: () => true, desatualizada: () => null, pedirExtensao: async () => { await espera; return { ok: true, videos: lista }; } });
+  await youtube.dados(); // primeira leitura
+  await new Promise((ok) => setTimeout(ok, 5));
+  assert.deepEqual((await youtube.dados()).videos.map((v) => v.titulo), ["velho"]);
+  lista = [{ id: "bbbbbb2", titulo: "novo", canal: "c", duracao: "1:00", thumb: "", url: "u2" }];
+  espera = portao(); // a extensão demora (a playlist de 1000+)
+  const antes = Date.now();
+  assert.deepEqual(await youtube.acoes.atualizar.fazer({}), { ok: true, avisos: [] });
+  assert.ok(Date.now() - antes < 100, "o U não espera a leitura");
+  const durante = await youtube.dados();
+  assert.equal(durante.atualizando, true);
+  assert.deepEqual(durante.videos.map((v) => v.titulo), ["velho"]); // o cache segue à mostra
+  liberar();
+  await new Promise((ok) => setTimeout(ok, 20));
+  const depois = await youtube.dados();
+  assert.equal(depois.atualizando, false);
+  assert.deepEqual(depois.videos.map((v) => v.titulo), ["novo"]);
 });

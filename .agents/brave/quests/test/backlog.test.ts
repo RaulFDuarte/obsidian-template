@@ -41,6 +41,17 @@ describe('eligibleItems', () => {
     ];
     assert.deepEqual(ids(eligibleItems(items, TODAY)), ['none', 'past', 'today']);
   });
+
+  it('a postpone with a time waits for that time', () => {
+    const items = [
+      item('day', '2026-10-01T00:00:00Z', { reviewOn: TODAY }),
+      item('later', '2026-10-01T00:00:00Z', { reviewOn: `${TODAY} 14:30` }),
+      item('earlier', '2026-10-01T00:00:00Z', { reviewOn: `${TODAY} 08:00` }),
+    ];
+    const at = (h: number, m: number) => new Date(`${TODAY}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00`);
+    assert.deepEqual(ids(eligibleItems(items, TODAY, at(9, 0))), ['day', 'earlier']);
+    assert.deepEqual(ids(eligibleItems(items, TODAY, at(14, 30))), ['day', 'later', 'earlier']);
+  });
 });
 
 describe('pickBacklogCards', () => {

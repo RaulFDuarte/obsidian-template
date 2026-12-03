@@ -1,5 +1,5 @@
 /**
- * Notas e recursos (O): the vault's notes without Obsidian. On the left, a
+ * Notas e recursos (N): the vault's notes without Obsidian. On the left, a
  * search box over the folder tree: typing filters by name and content (the
  * service's search), the arrows go down into the list and walk the tree. On
  * the right, the note in the live preview editor (editor/NoteEditor.tsx), or
@@ -10,6 +10,14 @@
  * ←→ fold folders, Enter opens (the cursor goes to the note), Esc in the note
  * comes back to the list, Tab goes to the note, F2 renames, Alt+← goes back to
  * the previous note, Esc in the list closes.
+ *
+ * Order and place are free (Shift+↑↓ among siblings, Shift+← out of the
+ * folder, Shift+→ into the folder above; the service keeps the order in
+ * Recursos/.ordem-notas.json and rewrites links on a move). The folder
+ * Prática/ is never listed. Above a note, the tasks of Projetos that link it
+ * (Alt+T goes to the task: Ctrl+T belongs to the browser, which never hands it
+ * to the page). A PDF opens in a new tab, in the browser's own viewer; other
+ * files that are not Markdown show as raw text.
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -17,10 +25,11 @@ import { Overlay } from './Overlay.tsx';
 import { NoteEditor, type EditorStatus } from './editor/NoteEditor.tsx';
 import type { EditorHost } from './editor/livePreview.ts';
 import {
-  attachmentUrl, fetchTree, readNote, renameEntry, resolveLink, saveNote, searchVault, type SearchHit, type TreeEntry,
+  attachmentUrl, fetchNoteTasks, fetchTree, moveEntry, pdfAddress, readNote, readRaw, renameEntry, resolveLink, saveNote, searchVault,
+  type NoteTask, type SearchHit, type TreeEntry,
 } from '../vaultApi.ts';
-import { foldersAbove, newNotePath, treeLeft, treeRight, treeRows, type TreeRow } from '../notesTree.ts';
-import { baseName, folderOf, isImage, isPdf } from '../noteText.ts';
+import { foldersAbove, isHiddenPath, newNotePath, planMove, treeLeft, treeRight, treeRows, visibleTree, type MoveAction, type TreeRow } from '../notesTree.ts';
+import { baseName, folderOf, isImage, isMedia, isPdf } from '../noteText.ts';
 import { normalize } from '../palette.ts';
 import type { Legend } from '../sections.ts';
 import './NotesOverlay.css';
@@ -28,6 +37,8 @@ import './NotesOverlay.css';
 interface NotesOverlayProps {
   /** A note (or attachment) to open right away. */
   at?: string | undefined;
+  /** Alt+T on a note: open Projetos on this task (the screen hands over; Home's `onOpenProjects({ mission })`). */
+  onOpenTask?: ((id: string) => void) | undefined;
   onClose: () => void;
 }
 
@@ -51,14 +62,16 @@ const STATUS_TEXT: Record<EditorStatus, string> = {
 const pathOf = (item: Item | undefined) => (item?.kind === 'tree' ? item.row.entry.path : item?.kind === 'hit' ? item.hit.path : undefined);
 const kindOf = (item: Item | undefined) => (item?.kind === 'tree' ? item.row.entry.kind : item?.kind === 'hit' ? item.hit.kind : undefined);
 
-export function NotesOverlay({ at, onClose }: NotesOverlayProps) {
+export function NotesOverlay({ at, onOpenTask, onClose }: NotesOverlayProps) {
   const [tree, setTree] = useState<TreeEntry[] | 'loading' | 'error'>('loading');
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<{ query: string; hits: SearchHit[] }>();
   const [folders, setFolders] = useState<ReadonlySet<string>>(() => new Set(at ? foldersAbove(at) : []));
   const [selected, setSelected] = useState(0);
-  const [focus, setFocus] = useState<Focus>(at ? 'editor' : 'search');
-  const [current, setCurrent] = useState<string | undefined>(at);
+  const [focus, setFocus] = useState<Focus>(at && !isPdf(at) ? 'editor' : 'search');
+  const [current, setCurrent] = useState<string | undefined>(at && !isPdf(at) ? at : undefined);
+  const [tasks, setTasks] = useState<NoteTask[]>([]);
+  const [picking, setPicking] = useState<number>();
   const [history, setHistory] = useState<string[]>([]);
   const [status, setStatus] = useState<{ value: EditorStatus; detail?: string }>({ value: 'loading' });
   const [renaming, setRenaming] = useState<{ path: string; text: string }>();
@@ -69,13 +82,32 @@ export function NotesOverlay({ at, onClose }: NotesOverlayProps) {
 
   const loadTree = () => void fetchTree().then((entries) => setTree(entries ?? 'error'));
   useEffect(loadTree, []);
+  // What Notas lists: the tree without Prática/ (the full one stays for moves).
+  const shown = useMemo(() => (Array.isArray(tree) ? visibleTree(tree) : undefined), [tree]);
+
+  // A PDF asked for at the start goes straight to a tab.
+  useEffect(() => {
+    if (at && isPdf(at)) window.open(pdfAddress(at), '_blank');
+  }, [at]);
+
+  // The tasks of Projetos that link the open note.
+  useEffect(() => {
+    setTasks([]);
+    setPicking(undefined);
+    if (!current || !/\.md$/i.test(current)) return;
+    let stale = false;
+    void fetchNoteTasks(current).then((found) => !stale && setTasks(found ?? []));
+    return () => {
+      stale = true;
+    };
+  }, [current]);
 
   // The service's search, a moment after typing stops; an older answer never replaces a newer one.
   const trimmed = query.trim();
   useEffect(() => {
     if (!trimmed) return;
     let stale = false;
-    const timer = window.setTimeout(() => void searchVault(trimmed, 60).then((found) => !stale && setHits({ query: trimmed, hits: found ?? [] })), 120);
+    const timer = window.setTimeout(() => void searchVault(trimmed, 60).then((found) => !stale && setHits({ query: trimmed, hits: (found ?? []).filter((hit) => !isHiddenPath(hit.path)) })), 120);
     return () => {
       stale = true;
       window.clearTimeout(timer);
@@ -83,11 +115,11 @@ export function NotesOverlay({ at, onClose }: NotesOverlayProps) {
   }, [trimmed]);
 
   const items: Item[] = useMemo(() => {
-    if (!trimmed) return Array.isArray(tree) ? treeRows(tree, folders).map((row) => ({ kind: 'tree' as const, row })) : [];
+    if (!trimmed) return shown ? treeRows(shown, folders).map((row) => ({ kind: 'tree' as const, row })) : [];
     const found = hits?.hits ?? [];
     const exact = found.some((hit) => hit.kind === 'nota' && normalize(baseName(hit.path)) === normalize(trimmed.split('/').pop()!));
     return [...found.map((hit) => ({ kind: 'hit' as const, hit })), ...(exact ? [] : [{ kind: 'create' as const, name: trimmed }])];
-  }, [trimmed, tree, folders, hits]);
+  }, [trimmed, shown, folders, hits]);
   const index = Math.min(selected, Math.max(0, items.length - 1));
   const item = items[index];
 
@@ -103,6 +135,11 @@ export function NotesOverlay({ at, onClose }: NotesOverlayProps) {
 
   /** Shows a file on the right; notes take the cursor unless `stay`. */
   const open = (path: string, { stay = false, back = false } = {}) => {
+    if (isPdf(path)) {
+      // The browser's own viewer, in a new tab; the screen stays where it was.
+      window.open(pdfAddress(path), '_blank');
+      return setNotice('PDF aberto em outra aba.');
+    }
     if (current && current !== path && !back) setHistory((list) => [...list.slice(-30), current]);
     setCurrent(path);
     setNotice(undefined);
@@ -115,9 +152,9 @@ export function NotesOverlay({ at, onClose }: NotesOverlayProps) {
     // The selection always lands on the open note: a search that doesn't list it gives way to the tree.
     const listed = trimmed && current ? items.findIndex((entry) => pathOf(entry) === current) : -1;
     if (listed >= 0) setSelected(listed);
-    else if (current && Array.isArray(tree)) {
+    else if (current && shown) {
       if (trimmed) setQuery('');
-      const rows = treeRows(tree, new Set([...folders, ...foldersAbove(current)]));
+      const rows = treeRows(shown, new Set([...folders, ...foldersAbove(current)]));
       const at = rows.findIndex((row) => row.entry.path === current);
       if (at >= 0) setSelected(at);
     }
@@ -175,6 +212,38 @@ export function NotesOverlay({ at, onClose }: NotesOverlayProps) {
     setFocus('list');
   };
 
+  /** Shift+arrows on a tree row: order and place. The service moves the file, fixes the links and keeps the order. */
+  const moveRow = async (action: MoveAction) => {
+    if (!Array.isArray(tree) || !item || item.kind !== 'tree') return;
+    if (status.value === 'editing' || status.value === 'saving') return setNotice('Espere a nota salvar antes de mover.');
+    const from = item.row.entry.path;
+    const plan = planMove(tree, from, action);
+    if (!plan) return;
+    if ('why' in plan) return setNotice(plan.why);
+    const result = await moveEntry(plan.from, plan.folder, plan.order);
+    if (!result.ok) return setNotice(`Não deu para mover: ${result.reason}`);
+    const to = result.path ?? from;
+    if (to !== from) {
+      if (current === from) setCurrent(to);
+      else if (current?.startsWith(`${from}/`)) setCurrent(`${to}${current.slice(from.length)}`);
+      setNotice(result.links ? `Movida; ${result.links} ${result.links === 1 ? 'link atualizado' : 'links atualizados'}.` : 'Movida.');
+    }
+    const entries = await fetchTree();
+    if (!entries) return setTree('error');
+    setTree(entries);
+    const unfolded = new Set(action === 'in' ? [...folders, plan.folder] : folders);
+    setFolders(unfolded);
+    const at = treeRows(visibleTree(entries), unfolded).findIndex((row) => row.entry.path === to);
+    if (at >= 0) setSelected(at);
+  };
+
+  /** Alt+T: to the task in Projetos; with several, a list to choose from. */
+  const goToTask = () => {
+    if (!tasks.length || !onOpenTask) return;
+    if (tasks.length === 1) return onOpenTask(tasks[0]!.id);
+    setPicking(0);
+  };
+
   const goBack = () => {
     const previous = history[history.length - 1];
     if (!previous) return;
@@ -191,9 +260,19 @@ export function NotesOverlay({ at, onClose }: NotesOverlayProps) {
         event.preventDefault();
         return goBack();
       }
+      if (event.altKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 't' && focus !== 'search' && tasks.length) {
+        event.preventDefault();
+        return goToTask();
+      }
       if (focus !== 'list' || event.ctrlKey || event.metaKey || event.altKey) return;
       const key = event.key;
       const done = () => event.preventDefault();
+      if (event.shiftKey && key.startsWith('Arrow')) {
+        done();
+        if (trimmed) return;
+        const action: MoveAction = key === 'ArrowUp' ? 'up' : key === 'ArrowDown' ? 'down' : key === 'ArrowLeft' ? 'out' : 'in';
+        return void moveRow(action);
+      }
       if (key === 'Escape') return done(), onClose();
       if (key === 'ArrowUp') return done(), index === 0 ? setFocus('search') : setSelected(index - 1);
       if (key === 'ArrowDown') return done(), setSelected(Math.min(items.length - 1, index + 1));
@@ -204,9 +283,9 @@ export function NotesOverlay({ at, onClose }: NotesOverlayProps) {
         const path = pathOf(item)!;
         return setRenaming({ path, text: kindOf(item) === 'pasta' ? path.split('/').pop()! : baseName(path) });
       }
-      if ((key === 'ArrowLeft' || key === 'ArrowRight') && !trimmed && Array.isArray(tree)) {
+      if ((key === 'ArrowLeft' || key === 'ArrowRight') && !trimmed && shown) {
         done();
-        const rows = treeRows(tree, folders);
+        const rows = treeRows(shown, folders);
         if (key === 'ArrowLeft') {
           const move = treeLeft(rows, index);
           if (move.close) setFolders((open) => new Set([...open].filter((path) => path !== move.close && !path.startsWith(`${move.close}/`))));
@@ -222,6 +301,25 @@ export function NotesOverlay({ at, onClose }: NotesOverlayProps) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
+  });
+
+  // The task list (Alt+T with several tasks): its own keys, ahead of the editor's.
+  useEffect(() => {
+    if (picking === undefined) return;
+    const onKey = (event: KeyboardEvent) => {
+      const key = event.key;
+      const choose = /^[1-9]$/.test(key) ? Number(key) - 1 : undefined;
+      if (key === 'Escape') setPicking(undefined);
+      else if (key === 'ArrowDown') setPicking(Math.min(tasks.length - 1, picking + 1));
+      else if (key === 'ArrowUp') setPicking(Math.max(0, picking - 1));
+      else if (key === 'Enter') onOpenTask?.(tasks[picking]!.id);
+      else if (choose !== undefined && tasks[choose]) onOpenTask?.(tasks[choose]!.id);
+      else return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   });
 
   // --- The editor's host: links and embeds resolve against the open note ---------------
@@ -248,13 +346,20 @@ export function NotesOverlay({ at, onClose }: NotesOverlayProps) {
 
   const legend: Legend = renaming
     ? [[['Enter'], 'renomear'], [['Esc'], 'cancelar']]
+    : picking !== undefined
+      ? [[['↑', '↓'], 'escolher'], [['Enter'], 'ir à tarefa'], [['Esc'], 'cancelar']]
     : focus === 'editor'
-      ? [[['Esc'], 'lista'], [['Ctrl', 'Enter'], 'seguir link ou marcar tarefa'], [['Ctrl', 'S'], 'salvar agora']]
+      ? [
+          [['Esc'], 'lista'],
+          [['Ctrl', 'Enter'], 'seguir link ou marcar tarefa'],
+          ...(tasks.length ? ([[['Alt', 'T'], tasks.length > 1 ? 'tarefas' : 'tarefa']] as Legend) : []),
+          [['Ctrl', 'S'], 'salvar agora'],
+        ]
       : focus === 'search'
         ? [[['digite'], 'buscar por nome e conteúdo'], [['↓'], 'lista'], [['Enter'], 'abrir'], [['Esc'], trimmed ? 'limpar' : 'fechar']]
         : [
             [['↑', '↓'], 'escolher'],
-            ...(!trimmed ? ([[['←', '→'], 'pastas']] as Legend) : []),
+            ...(!trimmed ? ([[['←', '→'], 'pastas'], [['Shift', '↑', '↓'], 'ordem'], [['Shift', '←', '→'], 'tirar da pasta / pôr na de cima']] as Legend) : []),
             [['Enter'], item?.kind === 'create' ? 'criar' : kindOf(item) === 'pasta' ? 'abrir pasta' : 'abrir'],
             ...(current ? ([[['Tab'], 'nota']] as Legend) : []),
             [['F2'], 'renomear'],
@@ -365,6 +470,26 @@ export function NotesOverlay({ at, onClose }: NotesOverlayProps) {
                 </span>
                 {isNote && <span className={`notes__status notes__status--${status.value}`}>{STATUS_TEXT[status.value]}</span>}
               </header>
+              {tasks.length > 0 && (
+                <div className="notes__tasks" role="list" aria-label="Tarefas que linkam esta nota">
+                  <span className="notes__tasks-label">TAREFAS</span>
+                  {tasks.map((task, at) => (
+                    <button
+                      key={task.id}
+                      type="button"
+                      tabIndex={-1}
+                      role="listitem"
+                      className={`notes__task${task.done ? ' notes__task--done' : ''}${picking === at ? ' notes__task--picked' : ''}`}
+                      title={task.area ? `${task.area}: ${task.title}` : task.title}
+                      onClick={() => onOpenTask?.(task.id)}
+                    >
+                      {picking !== undefined && <kbd>{at + 1}</kbd>}
+                      {task.title}
+                    </button>
+                  ))}
+                  {picking === undefined && <kbd className="notes__tasks-key">Alt+T</kbd>}
+                </div>
+              )}
               <div className="notes__body" onMouseDown={() => isNote && focus !== 'editor' && setFocus('editor')}>
                 {isNote ? (
                   <NoteEditor
@@ -394,6 +519,25 @@ export function NotesOverlay({ at, onClose }: NotesOverlayProps) {
   );
 }
 
+/** The text of a file that is not Markdown (.csv, .json, .txt, code...): monospaced, read only. */
+function RawText({ path }: { path: string }) {
+  const [raw, setRaw] = useState<{ path: string; text?: string; reason?: string }>();
+  useEffect(() => {
+    let stale = false;
+    void readRaw(path).then((result) => !stale && setRaw(result.ok ? { path, text: result.text } : { path, reason: result.reason }));
+    return () => {
+      stale = true;
+    };
+  }, [path]);
+  if (raw?.path !== path) return <p className="notes__placeholder">Carregando…</p>;
+  if (raw.text === undefined) return <p className="notes__placeholder">{raw.reason}</p>;
+  return (
+    <pre className="notes__raw" tabIndex={0}>
+      {raw.text}
+    </pre>
+  );
+}
+
 function iconOf(path: string, kind: string) {
   if (kind === 'nota') return '·';
   if (isImage(path)) return '▣';
@@ -401,17 +545,18 @@ function iconOf(path: string, kind: string) {
   return '◦';
 }
 
-/** An image or PDF of the vault, fetched as a blob (the service needs the page's Origin). */
+/** An image (or audio, video) of the vault, fetched as a blob (the service needs the page's Origin). */
 function Attachment({ path }: { path: string }) {
   const [url, setUrl] = useState<string | null>();
+  const blob = isImage(path) || isMedia(path);
   useEffect(() => {
     setUrl(undefined);
-    void attachmentUrl(path).then((value) => setUrl(value ?? null));
-  }, [path]);
+    if (blob) void attachmentUrl(path).then((value) => setUrl(value ?? null));
+  }, [path, blob]);
+  if (!blob) return <RawText path={path} />;
   if (url === undefined) return <p className="notes__placeholder">Carregando…</p>;
   if (url === null) return <p className="notes__placeholder">Não consegui abrir este arquivo.</p>;
   if (isImage(path)) return <img className="notes__image" src={url} alt={path} />;
-  if (isPdf(path)) return <iframe className="notes__pdf" src={url} title={path} />;
   return (
     <p className="notes__placeholder">
       Sem pré-visualização. <a href={url} download={path.split('/').pop()}>Baixar</a>

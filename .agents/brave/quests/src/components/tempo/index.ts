@@ -8,6 +8,7 @@
 export * from './datas.ts';
 export * from './areas.ts';
 export * from './parser.ts';
+export * from './texto.ts';
 export * from './dial.ts';
 export * from './dayStrip.ts';
 export { keyInput, useKeyCapture, useWheelSteps, type KeyInput } from './teclas.ts';

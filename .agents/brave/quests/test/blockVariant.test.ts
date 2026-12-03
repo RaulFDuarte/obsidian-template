@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { getActiveVariant, withActiveVariant } from '../src/blockVariant.ts';
+import { getActiveVariant, nextVariantId, withActiveVariant } from '../src/blockVariant.ts';
 import type { Block } from '../src/types.ts';
 
 function makeBlock(): Block {
@@ -45,5 +45,22 @@ test('withActiveVariant', async (t) => {
     const block = makeBlock();
     const updated = withActiveVariant(block, 'nonexistent');
     assert.equal(updated, block);
+  });
+});
+
+test('nextVariantId', async (t) => {
+  await t.test('goes to the next variant and wraps around', () => {
+    const block = makeBlock();
+    assert.equal(nextVariantId(block), 'short');
+    assert.equal(nextVariantId({ ...block, activeVariantId: 'short' }), 'full');
+  });
+
+  await t.test('a stale active id starts the cycle from the first variant', () => {
+    assert.equal(nextVariantId({ ...makeBlock(), activeVariantId: 'gone' }), 'short');
+  });
+
+  await t.test('has no next when there is a single variant', () => {
+    const block = makeBlock();
+    assert.equal(nextVariantId({ ...block, variants: [block.variants[0]!] }), undefined);
   });
 });

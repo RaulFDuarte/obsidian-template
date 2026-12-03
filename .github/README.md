@@ -40,7 +40,7 @@ Linhas da Caixa começadas com `*` são instruções diretas para o agente, não
 O mesmo plugin põe outros botões no topo das notas, cada um visível só quando se aplica e também disponível como comando com atalho (`Alt+Shift+…`, mostrado logo abaixo do botão):
 
 - **Caixa de Entrada · 🔁 Revisão semanal**: aparece uma semana depois da última revisão. A revisão conversa pela Caixa, rodada a rodada, como a triagem.
-- **Projetos · 🗄️ Arquivar concluídas**: aparece quando há tarefas `[x]` sem nada aberto abaixo. Move essas tarefas para `Recursos/Histórico.md`, recriando lá as mesmas categorias do Projetos, sem IA (`.agents/scripts/projetos.js`). O calendário do Painel continua mostrando as tarefas arquivadas.
+- **Projetos · 🗄️ Arquivar concluídas**: aparece quando há tarefas `[x]` sem nada aberto abaixo. Move essas tarefas para `Recursos/Arquivo.md`, recriando lá as mesmas categorias do Projetos, sem IA (`.agents/scripts/projetos.js`). O calendário do Painel continua mostrando as tarefas arquivadas.
 - **Painel · ⏰ Reagendar atrasadas / ⚖️ Rebalancear dias cheios**: aparecem quando há `⏳` no passado ou um dia útil com mais de 3 tarefas; o agente aplica o `agendamento-dinamico` e o resultado fica no topo do Painel.
 
 As contagens são refeitas só quando o Projetos é salvo, a partir do texto que o Obsidian já entrega nesse evento, e na virada do dia: não há polling.

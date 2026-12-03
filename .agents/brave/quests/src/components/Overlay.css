@@ -10,24 +10,24 @@
 .overlay__veil {
   position: absolute;
   inset: 0;
-  background: rgb(8 6 28 / 50%);
-  backdrop-filter: blur(10px);
+  background: var(--scrim-50);
+  backdrop-filter: blur(var(--blur-lg));
 }
 
 .overlay__panel {
   position: relative;
-  scrollbar-color: rgb(255 255 255 / 16%) transparent;
+  scrollbar-color: var(--tint-16) transparent;
   width: min(92rem, 100%);
   height: 100%;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border-radius: 1.1rem;
+  border-radius: var(--radius-110);
   background: var(--surface-raised);
-  border: 1px solid rgb(255 255 255 / 9%);
-  box-shadow: 0 2rem 6rem rgb(0 0 0 / 55%);
+  border: 1px solid var(--tint-9);
+  box-shadow: var(--shadow-modal);
   overflow: hidden;
-  animation: overlay-in 160ms ease-out;
+  animation: overlay-in var(--dur-160) var(--ease);
 }
 
 /* Quiet scrollbars on the dark panel (scrollbar-color inherits; the width does not). */
@@ -42,11 +42,11 @@
   justify-content: space-between;
   gap: 1rem;
   padding: 0.95rem 1.4rem 0.7rem;
-  border-bottom: 1px solid rgb(255 255 255 / 6%);
+  border-bottom: 1px solid var(--tint-6);
 }
 
 .overlay__label {
-  color: var(--accent-side);
+  color: var(--color-accent);
 }
 
 .overlay__body {
@@ -58,13 +58,13 @@
 .overlay__footer {
   flex: none;
   padding: 0.6rem 1.4rem 0.75rem;
-  border-top: 1px solid rgb(255 255 255 / 6%);
+  border-top: 1px solid var(--tint-6);
 }
 
 .overlay__notice {
   margin: 0 0 0.45rem;
   font-size: 0.82rem;
-  color: var(--accent-amber);
+  color: var(--color-pending);
 }
 
 .overlay__keys {

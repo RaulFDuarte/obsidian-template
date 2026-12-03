@@ -14,7 +14,7 @@
   align-items: baseline;
   justify-content: center;
   gap: 0.9rem;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-50);
   padding: 0.15rem 0.6rem;
 }
 
@@ -33,7 +33,7 @@
 .calendar__view {
   padding: 0 0.35rem;
   border: none;
-  border-radius: 0.3rem;
+  border-radius: var(--radius-30);
   background: transparent;
   color: color-mix(in srgb, var(--ink-muted) 70%, transparent);
   font-family: var(--font-mono);
@@ -49,7 +49,7 @@
 
 .calendar__view--on {
   color: var(--ink);
-  background: rgb(255 255 255 / 8%);
+  background: var(--tint-8);
 }
 
 .calendar__period {
@@ -64,7 +64,7 @@
   text-align: center;
   font-family: var(--font-mono);
   font-size: 0.7rem;
-  color: var(--accent-amber);
+  color: var(--color-pending);
 }
 
 .calendar__ghost-hint span {
@@ -79,21 +79,21 @@
   gap: 0.45rem;
   min-width: 0;
   padding: 0.4rem 0.55rem 0.4rem 0.7rem;
-  border-radius: 0.45rem;
+  border-radius: var(--radius-45);
   background: var(--surface);
-  box-shadow: inset 3px 0 0 var(--accent-side);
+  box-shadow: inset 3px 0 0 var(--color-accent);
   font-size: 0.8rem;
   line-height: 1.25;
   cursor: pointer;
 }
 
 .cal-item--block {
-  box-shadow: inset 3px 0 0 var(--accent-main);
+  box-shadow: inset 3px 0 0 var(--color-priority);
   color: color-mix(in srgb, var(--ink) 80%, transparent);
 }
 
 .cal-item--due {
-  box-shadow: inset 3px 0 0 var(--accent-down);
+  box-shadow: inset 3px 0 0 var(--color-late);
 }
 
 .cal-item--done {
@@ -112,17 +112,17 @@
 
 /* The mission on its way: a translucent copy that walks the calendar until Enter. */
 .cal-item--ghost {
-  background: color-mix(in srgb, var(--accent-amber) 16%, transparent);
+  background: color-mix(in srgb, var(--color-pending) 16%, transparent);
   box-shadow: none;
-  outline: 1.5px dashed var(--accent-amber);
+  outline: 1.5px dashed var(--color-pending);
   outline-offset: -1.5px;
-  color: color-mix(in srgb, var(--accent-amber) 90%, var(--ink));
-  animation: ghost-pulse 1.6s ease-in-out infinite;
+  color: color-mix(in srgb, var(--color-pending) 90%, var(--ink));
+  animation: ghost-pulse var(--dur-pulse) ease-in-out infinite;
 }
 
 @keyframes ghost-pulse {
   50% {
-    background: color-mix(in srgb, var(--accent-amber) 26%, transparent);
+    background: color-mix(in srgb, var(--color-pending) 26%, transparent);
   }
 }
 
@@ -161,12 +161,12 @@
   flex-direction: column;
   gap: 0.35rem;
   padding: 0.35rem;
-  border-radius: 0.7rem;
-  transition: background-color 150ms ease;
+  border-radius: var(--radius-70);
+  transition: background-color var(--dur-150) var(--ease);
 }
 
 .week__day--weekend {
-  background: rgb(255 255 255 / 2.5%);
+  background: var(--tint-2p5);
 }
 
 .week__day--past .cal-item:not(.cal-item--ghost) {
@@ -174,7 +174,7 @@
 }
 
 .week__day--today {
-  background: color-mix(in srgb, var(--accent-side) 9%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 9%, transparent);
 }
 
 .calendar--active .week__day--cursor {
@@ -182,8 +182,8 @@
 }
 
 .week__day--drop {
-  background: color-mix(in srgb, var(--accent-amber) 14%, transparent);
-  outline: 1.5px dashed var(--accent-amber);
+  background: color-mix(in srgb, var(--color-pending) 14%, transparent);
+  outline: 1.5px dashed var(--color-pending);
 }
 
 .week__head {
@@ -211,7 +211,7 @@
 }
 
 .week__today {
-  color: var(--accent-side);
+  color: var(--color-accent);
   letter-spacing: 0.15em;
 }
 
@@ -237,7 +237,7 @@
 .week-grid__head {
   padding: 0.2rem;
   border: none;
-  border-radius: 0.4rem;
+  border-radius: var(--radius-40);
   background: transparent;
   color: var(--ink-muted);
   font-family: var(--font-mono);
@@ -248,7 +248,7 @@
 }
 
 .week-grid__head--today {
-  color: var(--accent-side);
+  color: var(--color-accent);
 }
 
 .calendar--active .week-grid__head--cursor {
@@ -293,20 +293,20 @@
   list-style: none;
   margin: 0;
   padding: 0;
-  border-radius: 0.4rem;
-  background-image: linear-gradient(to bottom, rgb(255 255 255 / 7%) 1px, transparent 1px);
+  border-radius: var(--radius-40);
+  background-image: linear-gradient(to bottom, var(--tint-7) 1px, transparent 1px);
 }
 
 .week-grid__day--weekend {
-  background-color: rgb(255 255 255 / 2.5%);
+  background-color: var(--tint-2p5);
 }
 
 .week-grid__day--today {
-  background-color: color-mix(in srgb, var(--accent-side) 8%, transparent);
+  background-color: color-mix(in srgb, var(--color-accent) 8%, transparent);
 }
 
 .week-grid__day--drop {
-  outline: 1.5px dashed var(--accent-amber);
+  outline: 1.5px dashed var(--color-pending);
 }
 
 .week-grid__slot {
@@ -315,24 +315,24 @@
   right: 0.15rem;
   overflow: hidden;
   padding: 0.15rem 0.35rem;
-  border-radius: 0.35rem;
-  background: color-mix(in srgb, var(--accent-side) 30%, var(--surface-solid));
+  border-radius: var(--radius-35);
+  background: color-mix(in srgb, var(--color-accent) 30%, var(--surface-solid));
   font-size: 0.7rem;
   line-height: 1.2;
   cursor: pointer;
 }
 
 .week-grid__slot--block {
-  background: color-mix(in srgb, var(--accent-main) 26%, var(--surface-solid));
+  background: color-mix(in srgb, var(--color-priority) 26%, var(--surface-solid));
 }
 
 .week-grid__slot--due {
-  background: color-mix(in srgb, var(--accent-down) 30%, var(--surface-solid));
+  background: color-mix(in srgb, var(--color-late) 30%, var(--surface-solid));
 }
 
 .week-grid__slot--ghost {
-  background: color-mix(in srgb, var(--accent-amber) 18%, transparent);
-  outline: 1.5px dashed var(--accent-amber);
+  background: color-mix(in srgb, var(--color-pending) 18%, transparent);
+  outline: 1.5px dashed var(--color-pending);
 }
 
 .week-grid__slot--selected {
@@ -342,13 +342,13 @@
 
 .cal-item--chip {
   padding: 0.15rem 0.35rem 0.15rem 0.45rem;
-  border-radius: 0.3rem;
+  border-radius: var(--radius-30);
   font-size: 0.68rem;
-  box-shadow: inset 2px 0 0 var(--accent-side);
+  box-shadow: inset 2px 0 0 var(--color-accent);
 }
 
 .cal-item--chip.cal-item--due {
-  box-shadow: inset 2px 0 0 var(--accent-down);
+  box-shadow: inset 2px 0 0 var(--color-late);
 }
 
 .cal-item--chip.cal-item--ghost {
@@ -404,7 +404,7 @@
   flex-direction: column;
   gap: 0.25rem;
   padding: 0.3rem;
-  border-radius: 0.45rem;
+  border-radius: var(--radius-45);
   background: var(--surface);
   cursor: pointer;
 }
@@ -422,7 +422,7 @@
 }
 
 .month__day--today {
-  box-shadow: inset 0 0 0 1.5px var(--accent-side);
+  box-shadow: inset 0 0 0 1.5px var(--color-accent);
 }
 
 .calendar--active .month__day--cursor {
@@ -431,8 +431,8 @@
 }
 
 .month__day--drop {
-  outline: 1.5px dashed var(--accent-amber);
-  background: color-mix(in srgb, var(--accent-amber) 12%, var(--surface));
+  outline: 1.5px dashed var(--color-pending);
+  background: color-mix(in srgb, var(--color-pending) 12%, var(--surface));
 }
 
 .month__number {
@@ -442,7 +442,7 @@
 }
 
 .month__day--today .month__number {
-  color: var(--accent-side);
+  color: var(--color-accent);
   font-weight: 600;
 }
 

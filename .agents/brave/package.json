@@ -2,6 +2,14 @@
   "name": "flow-brave",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test test/*.test.mjs && npm --prefix quests test", "e2e": "node test/e2e.mjs", "quests": "node construir-quests.mjs" },
-  "dependencies": { "classic-level": "^3.0.0", "ws": "^8.18.0" }
+  "scripts": {
+    "test": "node --test test/*.test.mjs && npm --prefix quests test",
+    "e2e": "node test/e2e.mjs",
+    "quests": "node construir-quests.mjs"
+  },
+  "dependencies": {
+    "classic-level": "^3.0.0",
+    "qrcode-generator": "^2.0.4",
+    "ws": "^8.18.0"
+  }
 }

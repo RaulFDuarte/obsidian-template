@@ -2,7 +2,7 @@
 .card-details {
   display: grid;
   grid-template-rows: 1fr;
-  animation: card-grow 160ms ease-out;
+  animation: card-grow var(--dur-160) var(--ease);
 }
 
 .card-details > * {
@@ -10,9 +10,11 @@
   overflow: hidden;
 }
 
+/* Height and opacity together: the card opens without a jump and the lines fade in as it grows. */
 @keyframes card-grow {
   from {
     grid-template-rows: 0fr;
+    opacity: 0;
   }
 }
 

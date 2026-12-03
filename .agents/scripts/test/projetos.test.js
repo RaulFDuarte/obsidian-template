@@ -73,7 +73,7 @@ test('tira só as subárvores concluídas e fechadas, menos as de notas vivas do
 	assert.equal(contarArquivaveis(r.projetos), 0);
 });
 
-test('mescla no Histórico existente, na ordem das categorias do Projetos', () => {
+test('mescla no Arquivo existente, na ordem das categorias do Projetos', () => {
 	const hist = '- [x] antiga sem categoria ✅ 2026-10-01\n\n---\n## 🏠 Casa\n- [x] lavar ✅ 2026-10-02\n';
 	const proj = '## 💎 Obsidian\n- [x] nova ✅ 2026-11-05\n\n---\n## 🏠 Casa\n- [x] varrer ✅ 2026-11-05\n';
 	const r = arquivar(proj, hist);

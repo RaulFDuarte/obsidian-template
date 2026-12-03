@@ -1,10 +1,11 @@
 import type { Video } from '../watchLater.ts';
+import { middleClick } from '../openLink.ts';
 import './WatchLaterColumn.css';
 
 export type WatchLaterView =
   | { kind: 'loading' }
   | { kind: 'unavailable'; reason: string }
-  | { kind: 'videos'; videos: Video[]; warning?: string };
+  | { kind: 'videos'; videos: Video[]; warning?: string; updating?: boolean };
 
 interface WatchLaterColumnProps {
   view: WatchLaterView;
@@ -55,7 +56,10 @@ export function WatchLaterColumn({ view, selected, onSelect, onOpen, onRemove, o
 
   return (
     <section className={`watch-later${selected >= 0 ? ' watch-later--active' : ''}`}>
-      {label}
+      <span className="section-label">
+        ASSISTIR MAIS TARDE
+        {view.updating && <span className="watch-later__updating"> · ATUALIZANDO…</span>}
+      </span>
       {view.warning && (
         <p className="watch-later__warning">
           {view.warning} <kbd>U</kbd> tenta de novo.
@@ -68,7 +72,7 @@ export function WatchLaterColumn({ view, selected, onSelect, onOpen, onRemove, o
             className={`watch-later__video${video.followed ? ' watch-later__video--followed' : ''}${index === selected ? ' watch-later__video--selected' : ''}`}
             onMouseEnter={() => onSelect(index)}
           >
-            <button type="button" className="watch-later__open" onClick={() => onOpen(video.id)}>
+            <button type="button" className="watch-later__open" onClick={() => onOpen(video.id)} {...middleClick(video.url)}>
               <span className="watch-later__thumb">
                 <img src={video.thumbnail} alt="" loading="lazy" />
                 {video.duration && <span className="watch-later__duration">{video.duration}</span>}

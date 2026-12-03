@@ -5,7 +5,7 @@
   overflow: visible;
   user-select: none;
   touch-action: none;
-  transition: opacity 150ms ease;
+  transition: opacity var(--dur-150) var(--ease);
 }
 
 .dial--interactive {
@@ -22,18 +22,18 @@
 
 .dial__face {
   fill: var(--surface-solid);
-  stroke: rgb(255 255 255 / 14%);
+  stroke: var(--tint-14);
   stroke-width: 1;
 }
 
 .dial__tick {
-  stroke: rgb(255 255 255 / 16%);
+  stroke: var(--tint-16);
   stroke-width: 1;
   stroke-linecap: round;
 }
 
 .dial__tick--major {
-  stroke: rgb(255 255 255 / 38%);
+  stroke: var(--tint-38);
   stroke-width: 1.5;
 }
 
@@ -60,7 +60,7 @@
 }
 
 .dial__arc--routine {
-  stroke: var(--accent-side);
+  stroke: var(--color-accent);
 }
 
 .dial__arc--mission,
@@ -69,13 +69,13 @@
 }
 
 .dial__arc--hit {
-  stroke: var(--accent-amber, #f0a03c);
+  stroke: var(--color-pending, var(--color-pending));
   opacity: 1;
 }
 
 .dial__sweep {
   fill: none;
-  stroke: var(--accent-main);
+  stroke: var(--color-priority);
   stroke-width: 4;
   stroke-linecap: round;
   opacity: 0.55;
@@ -87,11 +87,11 @@
 
 .dial__hand line {
   stroke-linecap: round;
-  transition: opacity 150ms ease;
+  transition: opacity var(--dur-150) var(--ease);
 }
 
 .dial__hand--minute line {
-  stroke: var(--accent-main);
+  stroke: var(--color-priority);
   stroke-width: 2.5;
 }
 
@@ -102,11 +102,11 @@
 
 .dial__knob {
   opacity: 0;
-  transition: opacity 150ms ease;
+  transition: opacity var(--dur-150) var(--ease);
 }
 
 .dial__hand--minute .dial__knob {
-  fill: var(--accent-main);
+  fill: var(--color-priority);
 }
 
 .dial__hand--hour .dial__knob {
@@ -138,7 +138,7 @@
 .dial__plate {
   fill: var(--surface-solid);
   fill-opacity: 0.94;
-  stroke: rgb(255 255 255 / 8%);
+  stroke: var(--tint-8);
 }
 
 .dial__big {
@@ -159,7 +159,7 @@
 }
 
 .dial__part--focus {
-  fill: var(--accent-main);
+  fill: var(--color-priority);
   text-decoration: underline;
   text-decoration-thickness: 1.5px;
   text-underline-offset: 3px;
@@ -175,9 +175,20 @@
 }
 
 .dial__collision {
-  fill: var(--accent-amber, #f0a03c);
+  fill: var(--color-pending, var(--color-pending));
   font-family: var(--font-mono);
   font-size: 7.5px;
   text-anchor: middle;
   dominant-baseline: central;
+}
+
+/* Numbers on the face and the readout's hour and minute can be clicked. */
+.dial__number--pick,
+.dial__part--pick {
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.dial__number--pick:hover {
+  fill: var(--color-priority);
 }

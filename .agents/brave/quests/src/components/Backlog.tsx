@@ -65,7 +65,7 @@ interface BacklogProps {
   onPlace: (id: string) => void;
   /** Index of the selected card over box + cards, or -1 when this column isn't the active one. */
   selected: number;
-  /** Notes are open for the selected card (N): its notes and a field for a
+  /** Notes are open for the selected card (I): its notes and a field for a
    * new one (groups only). Hover also shows the notes. */
   notesOpen: boolean;
   onCloseNotes: () => void;
@@ -84,7 +84,7 @@ interface BacklogProps {
 }
 
 /**
- * Missões column on the home screen (tab groups and undated tasks, one list). Presentational like the other
+ * Tarefas column on the home screen (tab groups and undated tasks, one list). Presentational like the other
  * components — which cards, their order, and what the keys do are decided
  * upstream (backlog.ts, Home.tsx, useHome.ts).
  *
@@ -104,7 +104,7 @@ export function Backlog(props: BacklogProps) {
   if (view.kind === 'unavailable') {
     return (
       <section className="backlog backlog--empty">
-        <span className="section-label">MISSÕES</span>
+        <span className="section-label">TAREFAS</span>
         <p className="backlog__empty-text">Serviço flow-brave fora do ar.</p>
       </section>
     );
@@ -113,7 +113,7 @@ export function Backlog(props: BacklogProps) {
   if (view.cards.length === 0 && view.box.length === 0 && !view.deleted) {
     return (
       <section className="backlog backlog--empty">
-        <span className="section-label">MISSÕES</span>
+        <span className="section-label">TAREFAS</span>
         <h2 className="backlog__done">Pronto por hoje</h2>
         <p className="backlog__empty-text">Nada parado pedindo atenção agora.</p>
       </section>
@@ -215,10 +215,10 @@ export function Backlog(props: BacklogProps) {
         >
           {item.task ? (
             <p className="backlog__note-hint keys">
-              As notas ficam no grupo da missão: <kbd>Enter</kbd> cria o grupo.
+              As notas ficam no grupo da tarefa: <kbd>Enter</kbd> cria o grupo.
             </p>
           ) : (
-            <NoteInput key={item.id} autoFocus placeholder="Nova nota sobre esta missão…" onSave={(text) => props.onSaveNote(item.id, text)} />
+            <NoteInput key={item.id} autoFocus placeholder="Nova nota sobre esta tarefa…" onSave={(text) => props.onSaveNote(item.id, text)} />
           )}
         </div>
       )}
@@ -230,7 +230,7 @@ export function Backlog(props: BacklogProps) {
 
   return (
     <section className={`backlog${selected >= 0 ? ' backlog--active' : ''}`}>
-      <span className="section-label">MISSÕES</span>
+      <span className="section-label">TAREFAS</span>
       {deleted && (
         <div
           className={`backlog__deleted${deletedSelected ? ' backlog__deleted--selected' : ''}`}
@@ -252,7 +252,7 @@ export function Backlog(props: BacklogProps) {
               <kbd>Enter</kbd> reabrir
             </button>
             <button type="button" onClick={() => props.onDecideDeleted(deleted.id, true)}>
-              <kbd>Espaço</kbd> manter missão
+              <kbd>Espaço</kbd> manter tarefa
             </button>
           </span>
         </div>

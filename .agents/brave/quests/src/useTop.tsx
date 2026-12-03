@@ -11,6 +11,7 @@ import { TopBar, type TopItem } from './components/TopBar.tsx';
 import { indexForKey } from './favorites.ts';
 import type { Favorites } from './useFavorites.ts';
 import type { WeatherView } from './useWeather.ts';
+import { useAddress } from './useAddress.ts';
 import type { HomeCommand, Legend, TopModel } from './sections.ts';
 
 const open = (url: string) => window.location.assign(url);
@@ -50,6 +51,7 @@ interface TopOptions {
 }
 
 export function useTop({ favorites: { favorites, move }, limit, weather, onCity }: TopOptions): TopModel {
+  const address = useAddress();
   const [selected, setSelected] = useState(0);
   /** The "+N" list is open, on this favorite (index in the whole list). */
   const [listAt, setListAt] = useState<number>();
@@ -118,6 +120,7 @@ export function useTop({ favorites: { favorites, move }, limit, weather, onCity 
     selected: at,
     select: setSelected,
     entry,
+    address: { focused: address.focused, legend: address.legend, focus: address.focus, blur: address.blur },
     command,
     shortcut,
     legend: list !== undefined ? LEGENDS.list : LEGENDS[item?.kind ?? 'favorite'],
@@ -126,6 +129,7 @@ export function useTop({ favorites: { favorites, move }, limit, weather, onCity 
         items={items}
         favorites={favorites}
         weather={weather}
+        address={address}
         selected={active ? at : undefined}
         listAt={active ? list : undefined}
         onMove={reorder}

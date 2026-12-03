@@ -15,7 +15,17 @@
     "favoritosNoTopo": 10,
     "cidade": { "nome": "Santo André", "regiao": "São Paulo, Brasil", "lat": -23.66, "lon": -46.53 },
     "canais": [{ "url": "https://www.youtube.com/@TwoMinutePapers" }],
-    "feeds": [],
-    "leiturasFixas": ["wikipedia", "leetcode"]
+    "leituras": [
+      { "id": "wikipedia", "estado": "fixa" },
+      { "id": "leetcode", "estado": "fixa" },
+      { "id": "apod", "estado": "rodizio" },
+      { "id": "hn", "estado": "rodizio" },
+      { "id": "inovacao", "estado": "rodizio" },
+      { "id": "fapesp", "estado": "rodizio" },
+      { "id": "pragmatic", "estado": "rodizio" },
+      { "id": "dotnet", "estado": "rodizio" },
+      { "id": "quanta", "estado": "rodizio" }
+    ],
+    "leiturasEmRodizio": 1
   }
 }

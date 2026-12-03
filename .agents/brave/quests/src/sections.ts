@@ -1,6 +1,6 @@
 /**
  * The contract between the new tab's layout (components/Home.tsx) and its
- * sections (Hoje, Missões, Assistir mais tarde, Do dia) and center panel.
+ * sections (Hoje, Tarefas, Assistir mais tarde, Do dia) and center panel.
  *
  * Each section is a hook that owns its data, its selection and what its keys
  * do, and hands the layout a SectionModel. The layout only knows where
@@ -25,23 +25,28 @@ export type HomeCommand =
   | 'move-down'
   | 'move-left'
   | 'move-right'
+  /** Ctrl+←/→: the period (Hoje's day, week or month; the view on its heading). */
+  | 'period-prev'
+  | 'period-next'
   | 'open'
   | 'back'
   | 'toggle'
   | 'complete'
   | 'postpone'
-  | 'notes'
+  | 'card-notes'
   | 'remove'
   | 'refresh'
+  /** V: the next variant, at once. */
   | 'variant'
-  | 'end'
+  /** Shift+V: the "Qual variante?" choice. */
+  | 'pick-variant'
   | 'group'
   /** Tab: a local switch (the ghost's ⏳/📅). */
   | 'switch';
 
 export interface SectionModel {
   id: SectionId;
-  /** Heading, as on screen ("MISSÕES"). */
+  /** Heading, as on screen ("TAREFAS"). */
   label: string;
   /** Items the keyboard walks with ↑/↓. */
   count: number;
@@ -56,12 +61,14 @@ export interface SectionModel {
   legend: Legend;
   /** A sub-mode (the ghost, the notes) takes ←/→, Esc and the global keys too. */
   modal?: boolean;
-  /** A modal sub-mode that takes the keyboard from wherever it is (the ghost arriving from Missões). */
+  /** A modal sub-mode that takes the keyboard from wherever it is (the ghost arriving from Tarefas). */
   grab?: boolean;
-  /** The heading is selectable (HOJE, MISSÕES): ↑ at the first item lands on it. */
+  /** The heading is selectable (HOJE, TAREFAS): ↑ at the first item lands on it. */
   title?: TitleModel;
   /** Wider than its config width right now (Hoje's week and month), in columns. */
   width?: number;
+  /** Told by the layout when the section gains or loses the focus (keyboard or mouse): Do dia pauses its rotation while it has it. */
+  setFocus?: (focused: boolean) => void;
 }
 
 /** A selectable section heading: what its keys do and its legend. */
@@ -101,6 +108,8 @@ export interface TopModel {
   /** A favorite's shortcut (1-0, Shift+1-0), from anywhere on the home. */
   shortcut: (event: KeyboardEvent) => boolean;
   legend: Legend;
+  /** The address bar: Ctrl+L, F6 and Alt+D focus it; while it has the keyboard it owns the legend. */
+  address: { focused: boolean; legend: Legend; focus: () => void; blur: () => void };
 }
 
 /** Typing fields own every key; buttons only own the keys that press them. */
@@ -112,6 +121,8 @@ export function ownedByTarget(event: KeyboardEvent): boolean {
 
 export function commandFor(event: KeyboardEvent): HomeCommand | undefined {
   const key = event.key.toLowerCase();
+  // Ctrl only walks the period (Ctrl+letters are the browser's, Ctrl+Z is the undo of a screen).
+  if (event.ctrlKey) return key === 'arrowleft' ? 'period-prev' : key === 'arrowright' ? 'period-next' : undefined;
   if (key === 'arrowleft' || key === 'h') return event.shiftKey ? 'move-left' : 'left';
   if (key === 'arrowright' || key === 'l') return event.shiftKey ? 'move-right' : 'right';
   if (key === 'arrowup' || key === 'k') return event.shiftKey ? 'move-up' : 'up';
@@ -120,7 +131,8 @@ export function commandFor(event: KeyboardEvent): HomeCommand | undefined {
   if (key === 'escape') return 'back';
   if (key === ' ') return 'toggle';
   if (key === 'tab') return 'switch';
-  return ({ a: 'postpone', n: 'notes', r: 'remove', u: 'refresh', c: 'complete', v: 'variant', e: 'end', g: 'group' } as const)[key];
+  if (key === 'v' && event.shiftKey) return 'pick-variant';
+  return ({ a: 'postpone', i: 'card-notes', r: 'remove', u: 'refresh', c: 'complete', v: 'variant', g: 'group' } as const)[key];
 }
 
 /** Keys that mean the same everywhere on the home (outside fields, overlays and local modes). */
@@ -129,17 +141,18 @@ export type GlobalAction = 'create' | 'day' | 'week' | 'month' | 'projects' | 'n
 export function globalFor(event: KeyboardEvent): GlobalAction | undefined {
   // "/" takes Shift on some layouts; the letters only count without it (Shift+letter stays free).
   if (event.key === '/') return 'palette';
-  if (event.shiftKey) return undefined;
-  return ({ q: 'create', d: 'day', w: 'week', s: 'week', m: 'month', p: 'projects', o: 'notes' } as const)[event.key.toLowerCase()];
+  if (event.shiftKey || event.ctrlKey) return undefined;
+  return ({ q: 'create', d: 'day', w: 'week', s: 'week', m: 'month', p: 'projects', n: 'notes' } as const)[event.key.toLowerCase()];
 }
 
 /** Keys shown on every screen of the home, after the area's own. */
 export const GLOBAL_LEGEND: Legend = [
-  [['Q'], 'missão'],
+  [['Q'], 'tarefa'],
   [['D', 'W', 'M'], 'dia/semana/mês'],
   [['P'], 'projetos'],
-  [['O'], 'notas e recursos'],
+  [['N'], 'notas e recursos'],
   [['/'], 'buscar'],
+  [['Ctrl', 'L'], 'endereço'],
   [['1-0'], 'favoritos'],
   [[','], 'config'],
 ];

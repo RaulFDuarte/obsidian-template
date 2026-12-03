@@ -40,6 +40,8 @@ export function wikilinkLabel(inner: string): string {
 const IMAGE = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
 export const isImage = (path: string) => IMAGE.test(path);
 export const isPdf = (path: string) => /\.pdf$/i.test(path);
+/** Audio and video attachments: shown with a download link, not as text. */
+export const isMedia = (path: string) => /\.(mp3|wav|ogg|m4a|flac|mp4|webm|mov)$/i.test(path);
 
 /** `![[img.png|300]]` / `![[img.png|300x200]]`: the size Obsidian reads from the alias. */
 export function embedSize(alias: string | undefined): { width?: number; height?: number } {

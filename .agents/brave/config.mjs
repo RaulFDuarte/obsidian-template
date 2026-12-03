@@ -1,12 +1,12 @@
 // Config da nova aba em `.agents/flow.config.json`, chave `brave`: quais seções aparecem, em que ordem e
-// largura, quantos favoritos o topo mostra, a cidade do tempo, os canais seguidos do YouTube, os feeds extras do
+// largura, quantos favoritos o topo mostra, o tema (preset e ajustes), a cidade do tempo, os canais seguidos do YouTube, os feeds extras do
 // Do dia e quais leituras do Do dia são fixas (as outras ficam em rodízio). Os favoritos em si são a barra de
 // favoritos do Brave; `apps` só existe até a página migrá-los para lá (depois a chave some). É config de
 // ambiente (um vault por PC), fora do template público. Só o serviço grava o arquivo, e preserva as outras
 // chaves (usadas pelas skills e pelo Painel).
 import fs from "node:fs";
 import { gravar } from "./notas.mjs";
-import { FIXAS_PADRAO, IDS_LEITURAS, MAX_FIXAS } from "./fontes/dodia.mjs";
+import { ESTADOS_LEITURA, FIXAS_PADRAO, IDS_LEITURAS, LEITURAS, MAX_FIXAS, MAX_RODIZIO } from "./fontes/dodia.mjs";
 
 /** Seções que a página sabe mostrar, na ordem padrão, com a largura padrão (de 12 colunas). */
 export const LARGURAS = { hoje: 3, missoes: 4, youtube: 3, dodia: 2 };
@@ -30,8 +30,47 @@ const appValido = (a) => !!a && nomeValido(a.nome) && urlValida(a.url);
 const canalValido = (c) => !!c && urlValida(c.url);
 const feedValido = (f) => !!f && nomeValido(f.nome) && urlValida(f.url);
 const lista = (v) => (Array.isArray(v) ? v : []);
-/** Uma leitura fixa é o id de uma fonte embutida ou o endereço de um dos feeds extras. */
-const fixaConhecida = (feeds) => (f) => typeof f === "string" && (IDS_LEITURAS.includes(f) || feeds.some((x) => x.url === f));
+/**
+ * Uma leitura do Do dia: `{ id, estado }` (fonte embutida) ou `{ nome, url, estado }` (feed extra), com o
+ * estado desligada, fixa ou rodizio. Devolve a leitura limpa ou null; `chave` (id ou endereço) é única na lista.
+ */
+function leitura(l) {
+  if (!l || !ESTADOS_LEITURA.includes(l.estado)) return null;
+  if (typeof l.id === "string" && l.url === undefined) return IDS_LEITURAS.includes(l.id) ? { id: l.id, estado: l.estado } : null;
+  return feedValido(l) ? { nome: l.nome.trim(), url: l.url, estado: l.estado } : null;
+}
+export const chaveLeitura = (l) => l.id ?? l.url;
+const rodizioValido = (n) => Number.isInteger(n) && n >= 1 && n <= MAX_RODIZIO;
+const semRepetir = (itens) => { const vistas = new Set(); return itens.filter((l) => !vistas.has(chaveLeitura(l)) && vistas.add(chaveLeitura(l))); };
+
+/** Config gravada antes da lista única (`feeds` + `leiturasFixas`): as embutidas na ordem do serviço, depois os feeds, cada uma fixa ou em rodízio como estava. */
+function leiturasAntigas(brave) {
+  const fixas = new Set(Array.isArray(brave.leiturasFixas) ? brave.leiturasFixas : FIXAS_PADRAO);
+  const estado = (chave) => (fixas.has(chave) ? "fixa" : "rodizio");
+  return [
+    ...LEITURAS.map((l) => ({ id: l.id, estado: estado(l.id) })),
+    ...lista(brave.feeds).filter(feedValido).map((f) => ({ nome: f.nome, url: f.url, estado: estado(f.url) })),
+  ];
+}
+/** Presets do tema (os mesmos de quests/src/theme/presets.ts; um teste confere). */
+export const PRESETS_TEMA = ["quests", "claro", "grafite", "contraste", "aurora"];
+const TEMA_PADRAO = { preset: "quests" };
+const corHex = (c) => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c);
+const imagemValida = (u) => urlValida(u) && !/["'()\\\s]/.test(u);
+const desfoqueValido = (n) => Number.isInteger(n) && n >= 0 && n <= 200 && n % 25 === 0;
+const fundoValido = (f) => !!f && ((f.tipo === "degrade" && corHex(f.de) && corHex(f.para)) || (f.tipo === "imagem" && imagemValida(f.url)));
+/** Tema `{ preset, acento?, fundo?, desfoque? }`: o que for inválido sai, e sem preset válido vale o padrão. */
+function tema(t) {
+  if (!t || !PRESETS_TEMA.includes(t.preset)) return { ...TEMA_PADRAO };
+  return {
+    preset: t.preset,
+    ...(corHex(t.acento) ? { acento: t.acento.toLowerCase() } : {}),
+    ...(fundoValido(t.fundo) ? { fundo: t.fundo.tipo === "degrade" ? { tipo: "degrade", de: t.fundo.de.toLowerCase(), para: t.fundo.para.toLowerCase() } : { tipo: "imagem", url: t.fundo.url } } : {}),
+    ...(desfoqueValido(t.desfoque) ? { desfoque: t.desfoque } : {}),
+  };
+}
+const temaValido = (t) => t === undefined || (!!t && PRESETS_TEMA.includes(t.preset)
+  && (t.acento === undefined || corHex(t.acento)) && (t.fundo === undefined || fundoValido(t.fundo)) && (t.desfoque === undefined || desfoqueValido(t.desfoque)));
 const favoritosValido = (n) => Number.isInteger(n) && n >= FAVORITOS_MIN && n <= FAVORITOS_MAX;
 const textoCurto = (t) => typeof t === "string" && t.trim() && t.length <= 80;
 const cidadeValida = (c) => !!c && textoCurto(c.nome) && (c.regiao === undefined || c.regiao === "" || textoCurto(c.regiao))
@@ -54,7 +93,11 @@ export function normalizar(brave = {}) {
     secoes.push({ id, ativa: s.ativa !== false, largura: larguraValida(s.largura) ? s.largura : LARGURAS[id] });
   }
   for (const id of SECOES) if (!vistas.has(id)) secoes.push({ id, ativa: true, largura: LARGURAS[id] });
-  const feeds = lista(brave.feeds).filter(feedValido).slice(0, MAX_LISTA).map(({ nome, url }) => ({ nome: nome.trim(), url }));
+  // Sem a chave, o formato antigo migra; com ela (mesmo vazia, se o usuário excluiu todas), só as válidas, sem repetir.
+  let fixas = 0, feeds = 0;
+  const leituras = semRepetir((Array.isArray(brave.leituras) ? brave.leituras : leiturasAntigas(brave)).map(leitura).filter(Boolean))
+    .filter((l) => l.id || ++feeds <= MAX_LISTA)
+    .map((l) => (l.estado === "fixa" && ++fixas > MAX_FIXAS ? { ...l, estado: "rodizio" } : l));
   const apps = lista(brave.apps).filter(appValido).slice(0, MAX_LISTA).map(({ nome, url }) => ({ nome: nome.trim(), url }));
   return {
     secoes,
@@ -62,13 +105,11 @@ export function normalizar(brave = {}) {
     cidade: cidade(brave.cidade),
     ...(apps.length ? { apps } : {}),
     canais: lista(brave.canais).filter(canalValido).slice(0, MAX_LISTA).map(({ url }) => ({ url })),
-    feeds,
-    // Sem a chave, as fixas padrão; com ela (mesmo vazia), só as conhecidas, sem repetir.
-    leiturasFixas: Array.isArray(brave.leiturasFixas)
-      ? [...new Set(brave.leiturasFixas.filter(fixaConhecida(feeds)))].slice(0, MAX_FIXAS)
-      : [...FIXAS_PADRAO],
+    leituras,
+    leiturasEmRodizio: rodizioValido(brave.leiturasEmRodizio) ? brave.leiturasEmRodizio : 1,
     // A semana de Hoje em grade horária (A); sem a chave, lista por dia (B).
     semanaGrade: brave.semanaGrade === true,
+    tema: tema(brave.tema),
   };
 }
 
@@ -79,13 +120,16 @@ export function lerConfigEnviada(c) {
   if (ids.length !== SECOES.length || new Set(ids).size !== ids.length || !ids.every((id) => SECOES.includes(id))) return null;
   if (!c.secoes.every((s) => typeof s.ativa === "boolean" && larguraValida(s.largura))) return null;
   if (!favoritosValido(c.favoritosNoTopo) || (c.cidade !== null && !cidadeValida(c.cidade))) return null;
-  for (const [chave, valido] of [["apps", appValido], ["canais", canalValido], ["feeds", feedValido]]) {
+  for (const [chave, valido] of [["apps", appValido], ["canais", canalValido]]) {
     if (chave === "apps" && c.apps === undefined) continue; // já migrados: a chave some
     if (!Array.isArray(c[chave]) || c[chave].length > MAX_LISTA || !c[chave].every(valido)) return null;
   }
   if (c.semanaGrade !== undefined && typeof c.semanaGrade !== "boolean") return null;
-  const fixas = c.leiturasFixas;
-  if (!Array.isArray(fixas) || fixas.length > MAX_FIXAS || new Set(fixas).size !== fixas.length || !fixas.every(fixaConhecida(c.feeds))) return null;
+  if (!temaValido(c.tema)) return null;
+  const leituras = c.leituras;
+  if (!Array.isArray(leituras) || !leituras.every(leitura) || semRepetir(leituras).length !== leituras.length) return null;
+  if (leituras.filter((l) => !l.id).length > MAX_LISTA || leituras.filter((l) => l.estado === "fixa").length > MAX_FIXAS) return null;
+  if (!rodizioValido(c.leiturasEmRodizio)) return null;
   return normalizar(c);
 }
 

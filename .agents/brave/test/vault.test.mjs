@@ -116,7 +116,7 @@ test("projetos: árvore com áreas, épicos, contagens, grupo, ranking, hora sep
   assert.equal(d.areas[1].emoji, "💎");
   const epico = missao(fonte, "🧱 Épico #tag");
   assert.equal(epico.epico, true);
-  assert.deepEqual(epico.contagens, { total: 2, feitas: 1, abertas: 1 });
+  assert.deepEqual(epico.contagens, { total: 2, feitas: 1, abertas: 1, canceladas: 0 });
   assert.deepEqual(epico.filhos[0].filhos[0], { tarefa: false, texto: "contexto da filha", detalhes: [], filhos: [] });
   const dentista = missao(fonte, "Dentista");
   assert.equal(dentista.hora, "09:00");
@@ -187,7 +187,7 @@ test("projetos: id provisório vira 🆔 na primeira escrita e continua o mesmo 
   assert.equal(lerAcao(m.fonte, { acao: "agendar", id: solta.id, data: "2026-02-30" }), null);
 });
 
-test("projetos: conflito quando a missão mudou desde a leitura (409), nada é gravado", async () => {
+test("projetos: conflito quando a tarefa mudou desde a leitura (409), nada é gravado", async () => {
   const m = montar();
   const antes = missao(m.fonte, "Decidir link");
   fs.writeFileSync(m.arq, m.texto().replace("Decidir link", "Decidir link simbólico"));
@@ -296,4 +296,100 @@ test("rotas /vault/: árvore, ler, gravar com conflito, criar, renomear, buscar,
   assert.equal(anexo.arquivo.length, 4);
   assert.equal((await ir("GET", "/vault/anexo?caminho=Recursos/Saúde e exames.md")).status, 400);
   assert.equal((await ir("GET", "/vault/resolver?link=%5B%5Bfoto.png%5D%5D&de=Prática/Painel.md")).corpo.caminho, "Recursos/foto.png");
+});
+
+test("rotas /vault/: ordem livre, mover entre pastas com links e proteção de caminho", async () => {
+  const raiz = vaultTemp();
+  const R = (...p) => path.join(raiz, "Recursos", ...p);
+  fs.mkdirSync(R("A"), { recursive: true });
+  fs.mkdirSync(R("B"));
+  fs.mkdirSync(R("Vazia"));
+  fs.writeFileSync(R("A", "x.md"), "x\n");
+  fs.writeFileSync(R("A", "y.md"), "ver [[Raiz]]\n");
+  fs.writeFileSync(R("Raiz.md"), "link [[A/x]] e [o](A/y.md)\n");
+  const n = criarNotas({ vault: criarVault(raiz) });
+  const ir = (metodo, url, corpo) => n.atender(metodo, url, async () => corpo);
+  const nomes = async (rel) => {
+    let itens = (await ir("GET", "/vault/arvore")).corpo.itens;
+    let acc = "";
+    for (const parte of rel.split("/")) { acc = acc ? `${acc}/${parte}` : parte; itens = itens.find((i) => i.caminho === acc).filhos; }
+    return itens.map((i) => i.nome);
+  };
+
+  // Só a ordem: Raiz.md antes das pastas; o resto continua pela regra de sempre.
+  let r = await ir("POST", "/vault/mover", { de: "Recursos/Raiz.md", pasta: "Recursos", ordem: ["Raiz.md", "B", "A"] });
+  assert.equal(r.status, 200);
+  assert.deepEqual(await nomes("Recursos"), ["Raiz.md", "B", "A", "Vazia"]);
+  assert.equal(JSON.parse(fs.readFileSync(R(".ordem-notas.json"), "utf8")).Recursos[0], "Raiz.md");
+
+  // Nota para outra pasta: links atualizados e a ordem das duas pastas acompanha.
+  r = await ir("POST", "/vault/mover", { de: "Recursos/A/x.md", pasta: "Recursos/B", ordem: ["x.md"] });
+  assert.deepEqual(r.corpo, { ok: true, caminho: "Recursos/B/x.md", links: 1 });
+  assert.equal(fs.readFileSync(R("Raiz.md"), "utf8"), "link [[Recursos/B/x]] e [o](A/y.md)\n");
+  assert.equal(fs.existsSync(R("A", "x.md")), false);
+
+  // Pasta inteira (com nota dentro) e pasta vazia.
+  r = await ir("POST", "/vault/mover", { de: "Recursos/A", pasta: "Recursos/B", ordem: ["x.md", "A"] });
+  assert.equal(r.status, 200);
+  assert.equal(fs.readFileSync(R("Raiz.md"), "utf8"), "link [[Recursos/B/x]] e [o](Recursos/B/A/y.md)\n");
+  assert.equal(fs.readFileSync(R("B", "A", "y.md"), "utf8"), "ver [[Raiz]]\n");
+  assert.equal(fs.existsSync(R("A")), false);
+  r = await ir("POST", "/vault/mover", { de: "Recursos/Vazia", pasta: "Recursos/B", ordem: ["x.md", "A", "Vazia"] });
+  assert.equal(r.status, 200);
+  assert.equal(fs.statSync(R("B", "Vazia")).isDirectory(), true);
+  assert.deepEqual(await nomes("Recursos/B"), ["x.md", "A", "Vazia"]);
+
+  // Renomear uma nota mantém o lugar dela na ordem.
+  await ir("POST", "/vault/renomear", { de: "Recursos/B/x.md", para: "Recursos/B/z" });
+  assert.deepEqual(await nomes("Recursos/B"), ["z.md", "A", "Vazia"]);
+
+  // Recusas: conflito de nome, pasta dentro dela mesma, destino que não existe, ocultos e fora do vault.
+  fs.writeFileSync(R("Raiz2.md"), "");
+  fs.writeFileSync(R("B", "Raiz2.md"), "");
+  assert.equal((await ir("POST", "/vault/mover", { de: "Recursos/Raiz2.md", pasta: "Recursos/B", ordem: ["Raiz2.md"] })).status, 409);
+  assert.equal((await ir("POST", "/vault/mover", { de: "Recursos/B", pasta: "Recursos/B/A", ordem: ["B"] })).status, 400);
+  assert.equal((await ir("POST", "/vault/mover", { de: "Recursos/B", pasta: "Recursos/Nada", ordem: ["B"] })).status, 404);
+  assert.equal((await ir("POST", "/vault/mover", { de: "../fora.md", pasta: "Recursos", ordem: [] })).status, 400);
+  assert.equal((await ir("POST", "/vault/mover", { de: "Recursos/Raiz.md", pasta: "Recursos", ordem: ["../x"] })).status, 400);
+  assert.equal((await ir("POST", "/vault/mover", { de: "Recursos/Raiz.md", pasta: ".git", ordem: [] })).status, 400);
+  assert.equal((await ir("POST", "/vault/mover", { de: "Recursos/Raiz.md", pasta: "Recursos", ordem: [".x"] })).status, 400);
+});
+
+test("rotas /vault/: texto cru, PDF para a barra de endereço e tarefas que linkam a nota", async () => {
+  const raiz = vaultTemp();
+  fs.mkdirSync(path.join(raiz, "Recursos"));
+  fs.writeFileSync(path.join(raiz, "Recursos", "dados.csv"), "a,b\n1,2\n");
+  fs.writeFileSync(path.join(raiz, "Recursos", "bin.dat"), Buffer.from([1, 0, 2]));
+  fs.writeFileSync(path.join(raiz, "Recursos", "Doc.pdf"), Buffer.from("%PDF-1.4"));
+  fs.writeFileSync(path.join(raiz, "Recursos", "Ideia.md"), "# Ideia\n");
+  fs.writeFileSync(path.join(raiz, "Recursos", "Outra.md"), "");
+  const tarefas = [
+    { id: "t1", texto: "ler [[Ideia]] hoje", titulo: "ler Ideia hoje", feita: false, area: "Casa" },
+    { id: "t2", texto: "ver [a](Recursos/Ideia.md#x) e [[Outra]]", titulo: "ver", feita: true, area: "Casa" },
+    { id: "t3", texto: "nada a ver https://exemplo.org/Ideia.md", titulo: "nada", feita: false },
+  ];
+  const n = criarNotas({ vault: criarVault(raiz), tarefas: async () => tarefas });
+  const ir = (metodo, url) => n.atender(metodo, url, async () => null);
+
+  assert.equal((await ir("GET", "/vault/texto?caminho=Recursos/dados.csv")).corpo.texto, "a,b\n1,2\n");
+  assert.equal((await ir("GET", "/vault/texto?caminho=Recursos/bin.dat")).status, 415);
+  assert.equal((await ir("GET", "/vault/texto?caminho=Recursos/Ideia.md")).status, 400);
+  assert.equal((await ir("GET", "/vault/texto?caminho=Recursos/nada.txt")).status, 404);
+  assert.equal((await ir("GET", "/vault/texto?caminho=..%2Fx.txt")).status, 400);
+  assert.equal((await ir("GET", "/vault/texto?caminho=.git%2Fconfig")).status, 400);
+
+  const pdf = await ir("GET", "/vault/pdf?caminho=Recursos/Doc.pdf");
+  assert.equal(pdf.status, 200);
+  assert.equal(pdf.tipo, "application/pdf");
+  assert.equal(pdf.pagina, true);
+  assert.equal((await ir("GET", "/vault/pdf?caminho=Recursos/dados.csv")).status, 400);
+  assert.equal((await ir("GET", "/vault/pdf?caminho=..%2Fx.pdf")).status, 400);
+  assert.equal((await ir("GET", "/vault/pdf?caminho=Recursos/Falta.pdf")).status, 404);
+
+  const t = async (c) => (await ir("GET", `/vault/tarefas?caminho=${encodeURIComponent(c)}`)).corpo.tarefas.map((x) => x.id);
+  assert.deepEqual(await t("Recursos/Ideia.md"), ["t1", "t2"]);
+  assert.deepEqual(await t("Recursos/Outra.md"), ["t2"]);
+  assert.deepEqual(await t("Recursos/dados.csv"), []);
+  assert.equal((await ir("GET", "/vault/tarefas?caminho=..%2Fx.md")).status, 400);
+  assert.equal((await ir("GET", "/vault/tarefas")).status, 400);
 });

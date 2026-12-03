@@ -4,11 +4,12 @@ import { Dashboard } from './components/Dashboard.tsx';
 import { Home } from './components/Home.tsx';
 import { ConfigOverlay } from './components/ConfigOverlay.tsx';
 import { FocusScreen } from './components/FocusScreen.tsx';
+import { FocusPostpone } from './components/FocusPostpone.tsx';
 import { createQuestSession, currentQuest, applyQuestAction, isSessionComplete, queueFromVariant, toggleDone } from './questSession.ts';
-import { getActiveVariant } from './blockVariant.ts';
+import { getActiveVariant, nextVariantId } from './blockVariant.ts';
 import { selectQuestsForBlock, minutesLate, neglectMotivation, isBlockActiveNow } from './rulesEngine.ts';
 import { asQuest, isHighPriority, localDate, PRIORITY_DEFAULT } from './backlog.ts';
-import { isInsideExtension } from './flowBrave.ts';
+import { ackFocusReturn, fetchFocusReturn, fetchProjects, isInsideExtension } from './flowBrave.ts';
 import { activeSections, useConfig } from './useConfig.ts';
 import { useRoutine } from './useRoutine.ts';
 import { useFocus } from './useFocus.ts';
@@ -26,7 +27,7 @@ import { projectId } from './useToday.tsx';
 import { FAVORITES_MIN } from './favorites.ts';
 import { takeBacklogTurn } from './storage.ts';
 import { useOverlays } from './useOverlays.tsx';
-import { ownedByTarget, type CenterModel, type Legend, type SectionModel } from './sections.ts';
+import type { CenterModel, Legend, SectionModel } from './sections.ts';
 import type { Block, Quest } from './types.ts';
 
 type AppPhase = { kind: 'home' } | { kind: 'in-session'; blockId: string; session: ReturnType<typeof createQuestSession>; total: number };
@@ -34,10 +35,10 @@ type AppPhase = { kind: 'home' } | { kind: 'in-session'; blockId: string; sessio
 const FOCUS_LEGEND: Legend = [
   [['↑', '↓'], 'escolher'],
   [['Enter'], 'acionar'],
-  [['E'], 'encerrar'],
+  [['Esc'], 'encerrar'],
   [['A'], 'adiar'],
-  [['G'], 'ir para o grupo'],
-  [['N'], 'nota'],
+  [['G'], 'ir ao grupo'],
+  [['I'], 'nota'],
 ];
 
 const BLOCK_LEGEND: Legend = [
@@ -45,7 +46,9 @@ const BLOCK_LEGEND: Legend = [
   [['C'], 'concluir'],
   [['Enter'], 'iniciar bloco'],
   [['A'], 'adiar'],
-  [['V'], 'variante'],
+  [['V'], 'próxima variante'],
+  [['Shift', 'V'], 'escolher variante'],
+  [['Esc'], 'mosaico'],
 ];
 
 /** A block's quests as the page lists them (waiting ones apart, as in Dashboard). */
@@ -74,6 +77,10 @@ export function App() {
   const [phase, setPhase] = useState<AppPhase>({ kind: 'home' });
   const [blockSelected, setBlockSelected] = useState(0);
   const [focusSelected, setFocusSelected] = useState(0);
+  // Esc on the open routine goes back to the mosaic, in this tab only: a new tab still opens on it.
+  const [routineHidden, setRoutineHidden] = useState(false);
+  // A block with nothing left to do, opened with Enter to uncheck its quests.
+  const [reviewId, setReviewId] = useState<string>();
   const focus = useFocus(setNotice);
   const focusId = focus.focus !== 'loading' ? focus.focus?.id : undefined;
   useEffect(() => {
@@ -82,9 +89,11 @@ export function App() {
 
   const now = new Date();
   // D mode's block: the one whose window is on now, while it has quests left.
-  const blockNow = routine.blocks.find(
-    (candidate) => isBlockActiveNow(candidate.scheduledStart, now) && questsOf(candidate, questsById).some(isOpen)
-  );
+  const blockNow =
+    routine.blocks.find((candidate) => candidate.id === reviewId) ??
+    (routineHidden
+      ? undefined
+      : routine.blocks.find((candidate) => isBlockActiveNow(candidate.scheduledStart, now) && questsOf(candidate, questsById).some(isOpen)));
   // The block on screen in a session or variant choice.
   const phaseBlock = phase.kind === 'home' ? undefined : routine.blocks.find((candidate) => candidate.id === phase.blockId);
 
@@ -98,6 +107,12 @@ export function App() {
     const block = routine.blocks.find((candidate) => candidate.id === blockId);
     if (block === undefined) return;
     const openQuestIds = queueFromVariant(getActiveVariant(block).questIds, questsById);
+    // Nothing left to do: Enter opens the block as it is, to uncheck what was done.
+    if (openQuestIds.length === 0) {
+      setReviewId(block.id);
+      setBlockSelected(0);
+      return;
+    }
     const activeQuests = selectQuestsForBlock(openQuestIds, questsById, minutesLate(block.scheduledStart, new Date()));
     if (activeQuests.length === 0) return;
     const session = createQuestSession(
@@ -105,6 +120,12 @@ export function App() {
       questsById
     );
     setPhase({ kind: 'in-session', blockId: block.id, session, total: activeQuests.length });
+  };
+
+  const nextVariant = (blockId: string) => {
+    const block = routine.blocks.find((candidate) => candidate.id === blockId);
+    const next = block && nextVariantId(block);
+    if (block && next) routine.setVariant(block.id, next);
   };
 
   const projects = useProjects(isInsideExtension());
@@ -142,6 +163,7 @@ export function App() {
     questsById,
     routineMissing: routine.missing,
     onStartBlock: startSession,
+    onNextVariant: nextVariant,
     onVariant: planner.pickVariant,
     onPostponeBlock: planner.postponeBlock,
     onSchedule: planner.schedule,
@@ -156,12 +178,12 @@ export function App() {
     onOpen: (item) => focus.start(item.id, item.title),
     onPlace: (item) => hoje.place(item.id),
     placing: hoje.placing,
-    onCreate: planner.openCreator,
+    onCreate: () => planner.openCreator(),
     detailsFor: projects.detailsForCard,
     onNotice: setNotice,
   });
   const videos = useVideos({ enabled: on.has('youtube'), today, turn, onNotice: setNotice });
-  const daily = useDaily(on.has('dodia'));
+  const daily = useDaily({ enabled: on.has('dodia'), rotation: loadedConfig?.dailyRotation ?? 1, sourcesKey: JSON.stringify(loadedConfig?.daily.map((entry) => [entry.id, entry.state]) ?? []) });
 
   const favorites = useFavorites();
   const loaded = loadedConfig;
@@ -176,10 +198,24 @@ export function App() {
   // Projetos (P), Notas e recursos (O) and the palette (/), over the page.
   const overlays = useOverlays({
     today,
-    onOpenMission: focus.start,
+    // A focus that starts in Projetos goes back there when it ends, on the same task.
+    onOpenMission: (id, title) =>
+      focus.start(id, title, { kind: 'projects', mission: id.startsWith('t-') ? id.slice(2) : (projects.byGroup.get(title)?.id ?? null) }),
     onOpenConfig: () => loaded && setConfigOpen('main'),
     onChanged: hoje.reload,
   });
+
+  // The tab that replaced the one a focus ended in: back to Projetos, on the task the focus came from.
+  useEffect(() => {
+    if (!isInsideExtension()) return;
+    void fetchFocusReturn().then(async (back) => {
+      if (!back) return;
+      void ackFocusReturn();
+      const missions = (await fetchProjects())?.missions ?? [];
+      const mission = missions.find((candidate) => candidate.id === back.origin.mission) ?? missions.find((candidate) => candidate.group === back.title);
+      overlays.onOpenProjects(mission ? { mission: mission.id } : undefined);
+    });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The old config apps go to the bookmarks bar once (no URL twice); then the key leaves the config.
   const migrating = useRef(false);
@@ -241,7 +277,7 @@ export function App() {
     // Judged from when it was last touched *before* this session (the item
     // as loaded), so a neglected group still shows its why.
     const motivationHint = item ? neglectMotivation(quest, new Date(current.startedAt)) : undefined;
-    const postpone = () => focus.actions.postpone(item !== undefined && isHighPriority(item, missions.all));
+    const postpone = () => focus.actions.askPostpone(item !== undefined && isHighPriority(item, missions.all));
     const focusNote = () => {
       setFocusSelected(3);
       noteRef.current?.focus();
@@ -272,8 +308,8 @@ export function App() {
           focusActions[focusSelected]?.();
           return true;
         }
-        const action = { end: focus.actions.end, postpone, group: focus.actions.goToGroup, notes: focusNote }[
-          cmd as 'end' | 'postpone' | 'group' | 'notes'
+        const action = { back: focus.actions.end, postpone, group: focus.actions.goToGroup, 'card-notes': focusNote }[
+          cmd as 'back' | 'postpone' | 'group' | 'card-notes'
         ];
         action?.();
         return action !== undefined;
@@ -293,7 +329,7 @@ export function App() {
           block={blockNow}
           questsById={questsById}
           onStart={() => startSession(blockNow.id)}
-          onChangeVariant={() => planner.pickVariant(blockNow.id)}
+          onChangeVariant={() => nextVariant(blockNow.id)}
           onMarkWaiting={(id) => {
             const quest = questsById.get(id);
             if (quest) setQuest({ ...quest, status: 'waiting' });
@@ -309,12 +345,17 @@ export function App() {
       command: (cmd) => {
         if (cmd === 'toggle' || cmd === 'complete') quests[index] && toggleQuest(quests[index].id);
         else if (cmd === 'open') startSession(blockNow.id);
-        else if (cmd === 'variant' && blockNow.variants.length > 1) planner.pickVariant(blockNow.id);
+        else if (cmd === 'variant' && blockNow.variants.length > 1) nextVariant(blockNow.id);
+        else if (cmd === 'pick-variant' && blockNow.variants.length > 1) planner.pickVariant(blockNow.id);
+        else if (cmd === 'back') {
+          setRoutineHidden(true);
+          setReviewId(undefined);
+        }
         else if (cmd === 'postpone') planner.postponeBlock(blockNow.id);
         else return false;
         return true;
       },
-      legend: blockNow.variants.length > 1 ? BLOCK_LEGEND : BLOCK_LEGEND.filter(([keys]) => keys[0] !== 'V'),
+      legend: blockNow.variants.length > 1 ? BLOCK_LEGEND : BLOCK_LEGEND.filter(([, label]) => !label.includes('variante')),
     };
   }
 
@@ -325,9 +366,9 @@ export function App() {
         sections={sections.map((section) => ({ model: models[section.id]!, width: models[section.id]!.width ?? section.width }))}
         center={center}
         top={top}
-        paused={configOpen !== false || overlays.open || planner.open}
+        paused={configOpen !== false || overlays.open || planner.open || focus.postponing !== undefined}
         onOpenConfig={() => loaded && setConfigOpen('main')}
-        onCreateMission={planner.openCreator}
+        onCreateMission={() => planner.openCreator(hoje.creatorText())}
         onOpenProjects={() => overlays.onOpenProjects()}
         onOpenNotes={() => overlays.onOpenNotes()}
         onOpenPalette={overlays.onOpenPalette}
@@ -335,6 +376,15 @@ export function App() {
         notice={notice ?? routine.notice}
       />
       {planner.element}
+      {focus.postponing && focus.focus !== undefined && (
+        <FocusPostpone
+          title={focus.focus.title}
+          today={today}
+          suggested={focus.postponing.reviewOn}
+          onConfirm={focus.actions.confirmPostpone}
+          onCancel={focus.actions.cancelPostpone}
+        />
+      )}
       {configOpen && loaded && <ConfigOverlay config={loaded} at={configOpen} onSave={save} onClose={() => setConfigOpen(false)} />}
       {overlays.element}
     </>

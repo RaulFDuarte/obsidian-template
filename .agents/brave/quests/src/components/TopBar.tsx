@@ -2,6 +2,8 @@ import { useEffect, useState, type DragEvent } from 'react';
 import { isInsideExtension } from '../flowBrave.ts';
 import { shortcutLabel, type Favorite } from '../favorites.ts';
 import type { WeatherView } from '../useWeather.ts';
+import type { Address } from '../useAddress.ts';
+import { AddressBar } from './AddressBar.tsx';
 import './TopBar.css';
 
 /** "seg, 30 nov" */
@@ -33,6 +35,7 @@ interface TopBarProps {
   /** The whole bookmarks bar; `items` says which are on show. */
   favorites: Favorite[];
   weather: WeatherView | undefined;
+  address: Address;
   /** The item with the keyboard (undefined: the top bar doesn't have it). */
   selected: number | undefined;
   /** The favorite with the keyboard in the "+N" list. */
@@ -51,7 +54,7 @@ const DRAG_TYPE = 'application/x-quests-favorite';
  * the right (keys 1-0, then Shift+1-0), with a "+N" for the rest. Drag a
  * favorite to reorder it on the bar itself.
  */
-export function TopBar({ items, favorites, weather, selected, listAt, listOpen, onMove, onCity, onToggleList, onCloseList }: TopBarProps) {
+export function TopBar({ items, favorites, weather, address, selected, listAt, listOpen, onMove, onCity, onToggleList, onCloseList }: TopBarProps) {
   const [now, setNow] = useState(() => new Date());
   const [dropAt, setDropAt] = useState<number>();
   useEffect(() => {
@@ -132,6 +135,7 @@ export function TopBar({ items, favorites, weather, selected, listAt, listOpen, 
           </button>
         )}
       </div>
+      <AddressBar address={address} />
       {favorites.length > 0 && (
         <nav className="top-bar__apps" aria-label="Favoritos">
           {favorites.slice(0, firstHidden).map((favorite, index) => tile(favorite, index, false))}

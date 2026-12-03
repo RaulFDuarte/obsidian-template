@@ -6,6 +6,7 @@
  */
 
 import { useEffect, useState } from 'react';
+import { applyTheme, cacheTheme } from './theme/theme.ts';
 import { fetchConfig, isInsideExtension, saveConfig, type ActionResult, type Config, type SectionId } from './flowBrave.ts';
 
 /** The service's defaults (config.mjs LARGURAS), for when it can't be reached. */
@@ -21,6 +22,14 @@ export function useConfig() {
   useEffect(() => {
     if (isInsideExtension()) void fetchConfig().then(setConfig);
   }, []);
+
+  // The saved theme wins over the cached one; a change in the config (the preview in Tema) shows at once.
+  const theme = config === 'loading' || config === undefined ? undefined : config.theme;
+  useEffect(() => {
+    if (!theme) return;
+    applyTheme(theme);
+    cacheTheme(theme);
+  }, [theme]);
 
   /** Shows the change at once and saves it; on failure the page goes back to what is saved. */
   const save = async (next: Config): Promise<ActionResult> => {
@@ -41,7 +50,7 @@ export const activeSections = (config: Config | undefined | 'loading'): Config['
 
 export const SECTION_NAMES: Record<SectionId, string> = {
   hoje: 'Hoje',
-  missoes: 'Missões',
+  missoes: 'Tarefas',
   youtube: 'Assistir mais tarde',
   dodia: 'Do dia',
 };

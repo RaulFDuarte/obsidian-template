@@ -70,3 +70,80 @@ export function newNotePath(typed: string, folder: string): string | undefined {
   const withExt = /\.md$/i.test(clean) ? clean : `${clean}.md`;
   return clean.includes('/') || !folder ? withExt : `${folder}/${withExt}`;
 }
+
+// --- What Notas shows ------------------------------------------------------------------
+
+/** Folders at the vault root that Notas never lists (the vault's working area: tasks, routines, tab-group notes). */
+const HIDDEN_ROOTS: readonly string[] = ['Prática'];
+
+/** Whether a path is inside a hidden root folder (or is one). */
+export const isHiddenPath = (path: string): boolean => HIDDEN_ROOTS.includes(path.split('/')[0] ?? '');
+
+/** The tree without the hidden root folders (their notes still open by path, e.g. from a task). */
+export const visibleTree = (entries: readonly TreeEntry[]): TreeEntry[] => entries.filter((entry) => !isHiddenPath(entry.path));
+
+// --- Free order and place --------------------------------------------------------------
+
+export type MoveAction = 'up' | 'down' | 'out' | 'in';
+
+/** What `POST /vault/mover` takes: the entry, the folder it ends in ("" is the root) and that folder's names in order. */
+export interface MovePlan {
+  from: string;
+  folder: string;
+  order: string[];
+}
+
+const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+const parentOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
+
+function childrenOf(tree: readonly TreeEntry[], folder: string): readonly TreeEntry[] | undefined {
+  if (!folder) return tree;
+  for (const entry of tree) {
+    if (entry.kind !== 'pasta') continue;
+    if (entry.path === folder) return entry.children ?? [];
+    if (folder.startsWith(`${entry.path}/`)) {
+      const found = childrenOf(entry.children ?? [], folder);
+      if (found) return found;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Shift+↑↓←→ on an entry of the (unfiltered) tree: ↑↓ swap it with the sibling
+ * shown above or below (hidden siblings keep their places), ← takes it out of
+ * its folder to just after that folder, → puts it at the end of the folder
+ * above it. `undefined` when there is nowhere to go; `{ why }` when the name is
+ * taken at the destination (for the notice).
+ */
+export function planMove(tree: readonly TreeEntry[], path: string, action: MoveAction): MovePlan | { why: string } | undefined {
+  const folder = parentOf(path);
+  const siblings = childrenOf(tree, folder);
+  const name = nameOf(path);
+  if (!siblings) return undefined;
+  const shown = siblings.filter((entry) => !isHiddenPath(entry.path));
+  if (action === 'up' || action === 'down') {
+    const names = shown.map((entry) => entry.name);
+    const at = names.indexOf(name);
+    const swap = names[at + (action === 'up' ? -1 : 1)];
+    if (at < 0 || swap === undefined) return undefined;
+    const order = siblings.map((entry) => entry.name);
+    const a = order.indexOf(name), b = order.indexOf(swap);
+    order[a] = swap;
+    order[b] = name;
+    return { from: path, folder, order };
+  }
+  if (action === 'out') {
+    if (!folder) return undefined;
+    const grand = parentOf(folder);
+    const uncles = childrenOf(tree, grand) ?? [];
+    if (uncles.some((entry) => entry.name === name)) return { why: `Já existe “${name}” em ${grand || 'raiz'}.` };
+    const order = uncles.map((entry) => entry.name);
+    order.splice(order.indexOf(nameOf(folder)) + 1, 0, name);
+    return { from: path, folder: grand, order };
+  }
+  const above = shown[shown.findIndex((entry) => entry.name === name) - 1];
+  if (!above || above.kind !== 'pasta') return undefined;
+  if ((above.children ?? []).some((entry) => entry.name === name)) return { why: `Já existe “${name}” em ${above.name}.` };
+  return { from: path, folder: above.path, order: [...(above.children ?? []).map((entry) => entry.name), name] };
+}

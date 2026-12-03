@@ -1,8 +1,8 @@
-// Fonte `projetos`: as missões (tarefas) e projetos (áreas e épicos) do vault, para as telas de projetos, o
-// criador e o calendário. Fala só de missões, com id estável: onde cada uma mora (hoje, uma linha de
+// Fonte `projetos`: as tarefas e os projetos (áreas e épicos) do vault, para as telas de projetos, o
+// criador e o calendário. Fala só de tarefas, com id estável: onde cada uma mora (hoje, uma linha de
 // Prática/Projetos.md) é assunto do armazém (`armazem/projetos-md.mjs`), trocável sem mudar esta API.
-// O cliente pode mandar a `versao` da missão que leu: se ela mudou desde então, a ação não grava e responde
-// `conflito` (HTTP 409) com a missão atual.
+// O cliente pode mandar a `versao` da tarefa que leu: se ela mudou desde então, a ação não grava e responde
+// `conflito` (HTTP 409) com a tarefa atual.
 import fs from "node:fs";
 import { mudarArquivo } from "../vault.mjs";
 import { acao } from "./base.mjs";
@@ -17,6 +17,8 @@ const id = (v) => (typeof v === "string" ? v.match(ID)?.[1] ?? null : null);
 const dataValida = (v) => typeof v === "string" && DATA.test(v) && new Date(`${v}T12:00:00Z`).toISOString().startsWith(v);
 const horaValida = (v) => typeof v === "string" && HORA.test(v);
 const textoValido = (v) => (typeof v === "string" && v.trim() && v.length <= 1000 && !PROIBIDO.test(v) ? v.replace(/\s+/g, " ").trim() : null);
+// Título de projeto (uma linha, sem # no começo: viraria outro nível).
+const tituloValido = (v) => (typeof v === "string" && v.trim() && v.length <= 200 && !/[\n\r]/.test(v) && !/^\s*#/.test(v) ? v.replace(/\s+/g, " ").trim() : null);
 const areaValida = (v) => typeof v === "string" && v.trim() && v.length <= 200;
 const versao = (c) => (c.versao === undefined || c.versao === null ? null : typeof c.versao === "string" && /^[0-9a-f]{10}$/.test(c.versao) ? c.versao : false);
 /** Campo opcional que pode ser apagado: undefined (manter), null (apagar) ou válido. false = inválido. */
@@ -53,7 +55,8 @@ export function criarProjetos(ctx) {
 
   return {
     id: "projetos",
-    dados: () => ({ ...armazem.arvore(), ordem: lerOrdem() }),
+    // `?arquivo=1`: o Arquivo (os projetos concluídos), na mesma forma.
+    dados: (params) => (params?.get("arquivo") ? { ...armazem.arquivo(), ordem: {} } : { ...armazem.arvore(), ordem: lerOrdem() }),
     acoes: {
       criar: acao(
         (c) => {
@@ -76,9 +79,47 @@ export function criarProjetos(ctx) {
         return Object.fromEntries(Object.entries(r).filter(([, v]) => v !== undefined));
       }),
       mover: mudanca("mover", (c) => { const d = destino(c); return d ? { destino: d } : null; }),
-      // Reordenar é mover para antes ou depois de outra missão (ela vira irmã dessa).
+      // Reordenar é mover para antes ou depois de outra tarefa (ela vira irmã dessa).
       reordenar: mudanca("mover", (c) => { const d = destino(c); return d && (d.antes || d.depois) ? { destino: d } : null; }),
       excluir: mudanca("excluir"),
+      // Projetos (as áreas, `##` do Projetos.md). Cada uma devolve `desfazer: { token }` para o Ctrl+Z.
+      criarArea: acao(
+        (c) => { const titulo = tituloValido(c.titulo); return titulo ? { titulo } : null; },
+        ({ titulo }) => armazem.criarArea(titulo, ctx.hoje()),
+      ),
+      ordenarArea: acao(
+        (c) => {
+          if (!areaValida(c.area)) return null;
+          const lado = ["antes", "depois"].filter((k) => c[k] !== undefined);
+          return lado.length === 1 && areaValida(c[lado[0]]) ? { area: c.area, [lado[0]]: c[lado[0]] } : null;
+        },
+        (p) => armazem.ordenarArea(p, ctx.hoje()),
+      ),
+      agrupar: acao(
+        (c) => {
+          const titulo = tituloValido(c.titulo);
+          const ok = Array.isArray(c.areas) && c.areas.length >= 1 && c.areas.length <= 50 && c.areas.every(areaValida);
+          return titulo && ok ? { titulo, areas: c.areas } : null;
+        },
+        (p) => armazem.agrupar(p, ctx.hoje()),
+      ),
+      promover: acao(
+        (c) => comId(c),
+        (p) => armazem.promover(p, ctx.hoje()),
+      ),
+      arquivarArea: acao((c) => (areaValida(c.area) ? { area: c.area } : null), (p) => armazem.arquivarArea(p)),
+      // Do Arquivo: uma tarefa (`id`) ou um projeto inteiro (`area`).
+      apagarArquivo: acao(
+        (c) => {
+          if (c.area !== undefined) return areaValida(c.area) ? { area: c.area } : null;
+          return comId(c);
+        },
+        (p) => armazem.apagarArquivo(p),
+      ),
+      desfazer: acao(
+        (c) => (typeof c.token === "string" && /^[0-9a-f]{10}$/.test(c.token) ? { token: c.token } : null),
+        ({ token }) => armazem.desfazer(token),
+      ),
       // Ordem manual do dia (nível 1 do DayStrip): ids provisórios viram estáveis antes de gravar.
       ordem: acao(
         (c) => {
@@ -88,7 +129,7 @@ export function criarProjetos(ctx) {
         },
         async ({ data, ids }) => {
           const r = await armazem.fixarIds(ids);
-          if (r.faltando.length) return { ok: false, motivo: `missão não encontrada: ${r.faltando.join(", ")}` };
+          if (r.faltando.length) return { ok: false, motivo: `tarefa não encontrada: ${r.faltando.join(", ")}` };
           const [a, m, d] = ctx.hoje().split("-").map(Number);
           const limite = new Date(Date.UTC(a, m - 1, d - 30)).toISOString().slice(0, 10);
           mudarArquivo(ctx.ordem, (t) => {

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  adjacentArea, allMissions, createTarget, dayItems, epicsAbove, findMission, orderWith, reorderTarget, shortDate, visibleRows,
+  allMissions, areaReorderTarget, createTarget, dayItems, epicsAbove, findMission, indentTarget, isProjectDone, markedAreas, moveTargets, orderWith, outdentTarget,
+  reorderTarget, shortDate, toggleMark, visibleRows,
 } from '../src/projects.ts';
 import { actionToWire, childFromWire, type Area, type Mission, type Projects } from '../src/vaultApi.ts';
 
@@ -74,9 +75,38 @@ test('reorder: Shift+↑↓ goes before the previous visible sibling or after th
   assert.equal(reorderTarget(rows, 'agendada', 1), undefined);
 });
 
-test('areas: Shift+←→ goes to the next area, none past the ends', () => {
-  assert.equal(adjacentArea(projects, '⚕️ Saúde', 1)?.id, '🏠 Casa');
-  assert.equal(adjacentArea(projects, '⚕️ Saúde', -1), undefined);
+test('levels: Shift+→ goes under the visible sibling above, Shift+← after the mission that held it', () => {
+  const rows = visibleRows(saude, new Set(['epico']), false);
+  assert.deepEqual(indentTarget(rows, 'epico'), { epic: 'solta' });
+  assert.deepEqual(indentTarget(rows, 'agendada'), { epic: 'epico' }); // closed or open, the one above takes it
+  assert.deepEqual(indentTarget(rows, 'c'), { epic: 'a' }); // the done "b" is hidden
+  assert.equal(indentTarget(rows, 'solta'), undefined); // first of its list
+  assert.equal(indentTarget(rows, 'a'), undefined);
+  assert.deepEqual(outdentTarget(rows, 'c'), { after: 'epico' });
+  assert.equal(outdentTarget(rows, 'epico'), undefined); // already at the top of the project
+});
+
+test('move to: every area and epic, but not the mission or what is inside it', () => {
+  const ids = (id: string) => moveTargets(projects, id).map((option) => `${option.area ? `${option.area} > ` : ''}${option.label}`);
+  assert.deepEqual(ids('solta'), ['⚕️ Saúde', '⚕️ Saúde > epico', '⚕️ Saúde > c', '🏠 Casa']);
+  assert.deepEqual(ids('epico'), ['⚕️ Saúde', '🏠 Casa']);
+  assert.deepEqual(ids('c'), ['⚕️ Saúde', '⚕️ Saúde > epico', '🏠 Casa']);
+});
+
+test('projects: finished ones, order among them, marks and the grouped selection', () => {
+  const finished: Area = { ...area('Feito', []), counts: { total: 3, done: 3, open: 0 } };
+  assert.equal(isProjectDone(finished), true);
+  assert.equal(isProjectDone({ ...finished, counts: { total: 3, done: 2, open: 1 } }), false);
+  assert.equal(isProjectDone(area('Vazio', [])), false); // nothing to finish
+  const list = [saude, casa, finished];
+  assert.deepEqual(areaReorderTarget(list, casa.id, -1), { before: saude.id });
+  assert.deepEqual(areaReorderTarget(list, casa.id, 1), { after: 'Feito' });
+  assert.equal(areaReorderTarget(list, saude.id, -1), undefined);
+  assert.equal(areaReorderTarget(list, 'Feito', 1), undefined);
+  assert.equal(areaReorderTarget(list, 'nope', 1), undefined);
+  const marks = toggleMark(toggleMark(new Set(), 'Feito'), saude.id);
+  assert.deepEqual(markedAreas(list, marks).map((a) => a.id), [saude.id, 'Feito']); // list order, not marking order
+  assert.deepEqual([...toggleMark(marks, 'Feito')], [saude.id]);
 });
 
 test('create: inside the selected epic, next to a mission in an epic, else at the end of the area', () => {
@@ -87,7 +117,7 @@ test('create: inside the selected epic, next to a mission in an epic, else at th
   assert.deepEqual(createTarget(saude, undefined), { area: '⚕️ Saúde' });
 });
 
-test('lookups: by id (also with the t- of Missões), and the epics above', () => {
+test('lookups: by id (also with the t- of Tarefas), and the epics above', () => {
   assert.equal(findMission(projects, 't-c1')?.area.id, '⚕️ Saúde');
   assert.deepEqual(epicsAbove(projects, 'c1'), ['epico', 'c']);
   assert.equal(allMissions(projects).length, 8);

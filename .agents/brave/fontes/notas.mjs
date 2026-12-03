@@ -5,7 +5,7 @@
 // serviço: só a extensão chama estas rotas.
 import fs from "node:fs";
 import path from "node:path";
-import { CaminhoInvalido, Conflito } from "../vault.mjs";
+import { CaminhoInvalido, Conflito, mudarArquivo } from "../vault.mjs";
 
 export const MIME = {
   png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml",
@@ -17,6 +17,10 @@ const extensao = (nome) => nome.match(/\.([^./]+)$/)?.[1].toLowerCase() ?? "";
 export const tipoDe = (nome) => (extensao(nome) === "md" ? "nota" : Object.hasOwn(MIME, extensao(nome)) ? "anexo" : "outro");
 const ehNota = (rel) => tipoDe(rel) === "nota";
 const MAX_NOTA = 5 * 1024 * 1024;
+const MAX_TEXTO = 2 * 1024 * 1024;
+// A ordem livre das notas e pastas (o Obsidian ignora arquivos ocultos): { "pasta": ["nome", ...] }, "" é a raiz.
+const ARQUIVO_ORDEM = "Recursos/.ordem-notas.json";
+const nomeValido = (n) => typeof n === "string" && n && !n.includes("/") && !n.includes("\\") && !n.startsWith(".") && !/\0/.test(n);
 
 // Busca sem acento e sem caixa: "acao" acha "Ação".
 const normalizar = (s) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -118,8 +122,11 @@ function lerApp(raiz) {
   try { return JSON.parse(fs.readFileSync(path.join(raiz, ".obsidian", "app.json"), "utf8")); } catch { return {}; }
 }
 
-/** `vault` de criarVault. */
-export function criarNotas({ vault }) {
+/**
+ * `vault` de criarVault. `tarefas()` (opcional) devolve as tarefas do Projetos como
+ * `[{ id, texto, titulo, feita, area }]` (o texto com os links crus), para achar quem linka uma nota.
+ */
+export function criarNotas({ vault, tarefas = () => [] }) {
   const cache = new Map(); // caminho > { mtime, texto } para a busca não reler o vault inteiro a cada tecla
   // A lista de arquivos vale 2 s: a árvore do Projetos resolve um link por tarefa. Escrita daqui a zera.
   let lista = null, listadaEm = 0;
@@ -194,6 +201,44 @@ export function criarNotas({ vault }) {
     return achados.sort((a, b) => b.pontos - a.pontos || b.mtime - a.mtime).slice(0, limite).map(({ pontos, mtime, ...r }) => r);
   }
 
+  // --- Ordem livre ---------------------------------------------------------------------
+
+  const arquivoOrdem = () => path.join(vault.absoluto("Recursos"), ".ordem-notas.json");
+  function lerOrdem() {
+    try {
+      const o = JSON.parse(fs.readFileSync(arquivoOrdem(), "utf8"));
+      return o && typeof o === "object" && !Array.isArray(o) ? o : {};
+    } catch { return {}; }
+  }
+  /** Muda a ordem com `mudar(ordem)` (objeto novo, ou null para não gravar). */
+  function mudarOrdem(mudar) {
+    let abs;
+    try { abs = arquivoOrdem(); } catch { return; } // sem pasta Recursos válida: sem ordem
+    mudarArquivo(abs, (texto) => {
+      let o = {};
+      try { o = JSON.parse(texto || "{}"); } catch {}
+      if (!o || typeof o !== "object" || Array.isArray(o)) o = {};
+      const novo = mudar(o);
+      return novo ? `${JSON.stringify(novo, null, 2)}\n` : null;
+    });
+  }
+  /** Depois de mover `de` para `para` (arquivo ou pasta): tira o nome da lista antiga e leva as listas das subpastas. */
+  function acompanharOrdem(de, para, ePasta, listaNova) {
+    mudarOrdem((o) => {
+      const antiga = pasta(de), nova = pasta(para);
+      const novo = {};
+      for (const [chave, lista] of Object.entries(o)) {
+        const k = ePasta && (chave === de || chave.startsWith(`${de}/`)) ? `${para}${chave.slice(de.length)}` : chave;
+        novo[k] = lista;
+      }
+      if (Array.isArray(novo[antiga])) {
+        novo[antiga] = antiga === nova ? novo[antiga].map((n) => (n === base(de) ? base(para) : n)) : novo[antiga].filter((n) => n !== base(de));
+      }
+      if (listaNova) novo[nova] = listaNova;
+      return JSON.stringify(novo) === JSON.stringify(o) ? null : novo;
+    });
+  }
+
   function gravarNota(corpo) {
     const { caminho, texto, versao } = corpo ?? {};
     if (typeof caminho !== "string" || !ehNota(caminho) || typeof texto !== "string" || texto.length > MAX_NOTA
@@ -213,11 +258,8 @@ export function criarNotas({ vault }) {
     }
   }
 
-  function renomear(corpo) {
-    const { de } = corpo ?? {};
-    let { para } = corpo ?? {};
-    if (typeof de !== "string" || typeof para !== "string" || !de || !para) return { status: 400, corpo: { ok: false, motivo: "corpo inválido: { de, para }" } };
-    if (ehNota(de) && !ehNota(para)) para = `${para}.md`;
+  /** Move ou renomeia um arquivo e corrige os links; não mexe na ordem. */
+  function renomearArquivo(de, para) {
     const todos = vault.arquivos();
     if (!todos.includes(de)) return { status: 404, corpo: { ok: false, motivo: "arquivo não encontrado" } };
     vault.absoluto(para); // valida antes de mexer
@@ -240,6 +282,81 @@ export function criarNotas({ vault }) {
     return { status: 200, corpo: { ok: true, caminho: para, links } };
   }
 
+  function renomear(corpo) {
+    const { de } = corpo ?? {};
+    let { para } = corpo ?? {};
+    if (typeof de !== "string" || typeof para !== "string" || !de || !para) return { status: 400, corpo: { ok: false, motivo: "corpo inválido: { de, para }" } };
+    if (ehNota(de) && !ehNota(para)) para = `${para}.md`;
+    const r = renomearArquivo(de, para);
+    if (r.status === 200 && de !== para) acompanharOrdem(de, para, false);
+    return r;
+  }
+
+  /**
+   * Põe `de` (arquivo ou pasta) na pasta `pasta` ("" é a raiz) e grava `ordem` (os nomes dessa pasta, já com
+   * `de`). Mudar de pasta corrige os links como o renomear. Sem mudar de pasta, só a ordem.
+   */
+  function mover(corpo) {
+    const { de, pasta: destinoPasta, ordem } = corpo ?? {};
+    if (typeof de !== "string" || !de || typeof destinoPasta !== "string" || !Array.isArray(ordem) || ordem.length > 5000 || !ordem.every(nomeValido)) {
+      return { status: 400, corpo: { ok: false, motivo: "corpo inválido: { de, pasta, ordem: [nomes] }" } };
+    }
+    vault.absoluto(de);
+    if (destinoPasta) vault.absoluto(destinoPasta);
+    const ePasta = vault.ehPasta(de);
+    if (!ePasta && vault.tamanho(de) === null) return { status: 404, corpo: { ok: false, motivo: "não encontrado" } };
+    if (destinoPasta && (destinoPasta === de || destinoPasta.startsWith(`${de}/`))) return { status: 400, corpo: { ok: false, motivo: "não dá para pôr uma pasta dentro dela mesma" } };
+    if (destinoPasta && !vault.ehPasta(destinoPasta)) return { status: 404, corpo: { ok: false, motivo: "pasta de destino não encontrada" } };
+    const nome = base(de);
+    const para = destinoPasta ? `${destinoPasta}/${nome}` : nome;
+    let links = 0;
+    if (para !== de) {
+      if (vault.existe(para)) return { status: 409, corpo: { ok: false, conflito: true, motivo: "já existe um arquivo com esse nome na pasta" } };
+      if (!ePasta) {
+        const r = renomearArquivo(de, para);
+        if (r.status !== 200) return r;
+        links = r.corpo.links;
+      } else {
+        const dentro = vault.arquivos().filter((f) => f.startsWith(`${de}/`));
+        try {
+          if (!dentro.length) vault.renomearPasta(de, para);
+          else {
+            for (const f of dentro) {
+              const r = renomearArquivo(f, `${para}${f.slice(de.length)}`);
+              if (r.status !== 200) return r;
+              links += r.corpo.links;
+            }
+            vault.removerSeVazia(de); // o que sobrou (arquivos ocultos) fica onde está
+          }
+        } catch (e) {
+          if (!(e instanceof Conflito)) throw e;
+          return { status: 409, corpo: { ok: false, conflito: true, motivo: "já existe um arquivo com esse nome na pasta" } };
+        }
+      }
+      mudou();
+    }
+    // `nome` entra onde o cliente o pôs (no fim, se ele não disse).
+    const lista = [...new Set(ordem.filter((n) => n !== nome))];
+    const at = ordem.indexOf(nome);
+    lista.splice(at < 0 ? lista.length : Math.min(at, lista.length), 0, nome);
+    acompanharOrdem(de, para, ePasta, lista);
+    return { status: 200, corpo: { ok: true, caminho: para, links } };
+  }
+
+  /** Tarefas do Projetos cujo texto linka `caminho` (qualquer link: wikilink, embed ou Markdown). */
+  async function tarefasQueLinkam(caminho) {
+    const achadas = [];
+    for (const t of await tarefas()) {
+      for (const m of String(t.texto ?? "").matchAll(RE_LINKS)) {
+        const link = m[1] !== undefined ? `[[${m[1]}]]` : `${m[2]}${m[3]})`;
+        const { alvo } = lerLink(link);
+        if (!alvo || externo(alvo)) continue;
+        if (resolver(link, "Prática/Projetos.md").caminho === caminho) { achadas.push(t); break; }
+      }
+    }
+    return achadas.map(({ id, titulo, texto, feita, area }) => ({ id, titulo: titulo ?? texto, feita: !!feita, area: area ?? null }));
+  }
+
   /**
    * Atende uma rota /vault/…: devolve `{ status, corpo }` (JSON) ou `{ status, arquivo, tipo }` (anexo).
    * `lerCorpo()` lê o JSON do pedido (só nas rotas POST).
@@ -251,7 +368,7 @@ export function criarNotas({ vault }) {
     try {
       switch (rota) {
         case "GET /vault/arvore":
-          return { status: 200, corpo: { itens: vault.arvore(tipoDe) } };
+          return { status: 200, corpo: { itens: vault.arvore(tipoDe, lerOrdem()) } };
         case "GET /vault/nota": {
           const caminho = q("caminho");
           if (!ehNota(caminho ?? "")) return { status: 400, corpo: { ok: false, motivo: "só notas .md" } };
@@ -262,6 +379,32 @@ export function criarNotas({ vault }) {
           return gravarNota(await lerCorpo());
         case "POST /vault/renomear":
           return renomear(await lerCorpo());
+        case "POST /vault/mover":
+          return mover(await lerCorpo());
+        case "GET /vault/texto": {
+          // Arquivo que não é Markdown nem anexo (.csv, .json, .txt, código...): o texto cru, só leitura.
+          const caminho = q("caminho") ?? "";
+          if (tipoDe(caminho) !== "outro") return { status: 400, corpo: { ok: false, motivo: "só arquivos de texto que não são nota nem anexo" } };
+          const tamanho = vault.tamanho(caminho);
+          if (tamanho === null) return { status: 404, corpo: { ok: false, motivo: "arquivo não encontrado" } };
+          if (tamanho > MAX_TEXTO) return { status: 413, corpo: { ok: false, motivo: "arquivo grande demais para abrir aqui" } };
+          const bytes = vault.lerBinario(caminho);
+          if (bytes.includes(0)) return { status: 415, corpo: { ok: false, motivo: "arquivo binário" } };
+          return { status: 200, corpo: { caminho, texto: bytes.toString("utf8") } };
+        }
+        case "GET /vault/pdf": {
+          // Aberto pela barra de endereço do navegador (sem Origin): só PDFs, só leitura, nunca em frame.
+          const caminho = q("caminho") ?? "";
+          if (extensao(caminho) !== "pdf") return { status: 400, corpo: { ok: false, motivo: "só PDF" } };
+          if (!vault.existe(caminho)) return { status: 404, corpo: { ok: false, motivo: "PDF não encontrado" } };
+          return { status: 200, arquivo: vault.lerBinario(caminho), tipo: MIME.pdf, pagina: true };
+        }
+        case "GET /vault/tarefas": {
+          const caminho = q("caminho") ?? "";
+          if (!caminho) return { status: 400, corpo: { ok: false, motivo: "falta caminho" } };
+          vault.absoluto(caminho);
+          return { status: 200, corpo: { tarefas: await tarefasQueLinkam(caminho) } };
+        }
         case "GET /vault/busca": {
           const limite = Math.min(200, Math.max(1, Number.parseInt(q("limite") ?? "50", 10) || 50));
           return { status: 200, corpo: { resultados: buscar(q("q") ?? "", limite) } };

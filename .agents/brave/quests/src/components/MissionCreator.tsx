@@ -1,10 +1,14 @@
 /**
- * The mission creator (Q, or Enter on the MISSÕES heading): one line read by
+ * The mission creator (Q, or Enter on the TAREFAS heading): one line read by
  * the pt-BR parser as it is typed (recognized pieces highlighted), and chips
  * below with what it understood. Tab goes into the chips, which become fields:
  * the day opens the DayStrip (with its order and time levels), the time the
  * absolute Dial, the area a search over areas and epics, and Space on the day
- * swaps ⏳ Agendar / 📅 Prazo. A chip changed by hand wins over the text.
+ * swaps ⏳ Agendar / 📅 Prazo. A chip writes its choice into the line (amanhã,
+ * 21/12, 14:30, até 21/12, #área; changing the chip replaces that piece, see
+ * tempo/texto.ts), so the line stays the source of truth and teaches the syntax;
+ * only what the line cannot hold (a piece inside quotes, the place in the day)
+ * is kept as an override, and then it wins over the text.
  * Enter creates from anywhere, Esc goes back to the line, then closes.
  *
  * The rules (what the line and chips make) are in planner.ts; this file draws
@@ -22,6 +26,7 @@ import { searchAreas, type AreaOption } from './tempo/areas.ts';
 import { segments } from './tempo/parser.ts';
 import { WEEKDAYS_SHORT, daysBetween, splitDate, weekday, type Hhmm, type IsoDate } from './tempo/datas.ts';
 import { keyInput } from './tempo/teclas.ts';
+import { toggleDateKind, writePiece, type PieceKind, type PieceValue } from './tempo/texto.ts';
 import { Sheet } from './Sheet.tsx';
 import {
   areaLabel, areaOptions, creatorDraft, creatorMission, dayItems, toggleKind, type CreatorOverrides,
@@ -42,6 +47,8 @@ export interface MissionCreatorProps {
   /** Creates it; `position` is where it goes in its ⏳ day. Resolves true when it was written. */
   onCreate: (mission: NewMission, position?: DayStripResult['position']) => Promise<boolean>;
   onClose: () => void;
+  /** The line starts with this text, the cursor at its end ("21/12 " when Q is pressed with that day selected). */
+  textoInicial?: string;
 }
 
 type Focus = 'line' | 'date' | 'time' | 'area';
@@ -59,8 +66,14 @@ function chipDate(date: IsoDate, today: IsoDate): string {
 
 const AREA_RESULTS = 6;
 
-export function MissionCreator({ today, now, projects, blocks, onCreate, onClose }: MissionCreatorProps) {
-  const [text, setText] = useState('');
+export function MissionCreator({ today, now, projects, blocks, onCreate, onClose, textoInicial = '' }: MissionCreatorProps) {
+  const [text, setTextState] = useState(textoInicial);
+  // The latest text, for chip callbacks that run before the next render.
+  const textRef = useRef(textoInicial);
+  const setText = (next: string) => {
+    textRef.current = next;
+    setTextState(next);
+  };
   const [overrides, setOverrides] = useState<CreatorOverrides>({});
   const [focus, setFocus] = useState<Focus>('line');
   const [dial, setDial] = useState<DialState>();
@@ -73,8 +86,11 @@ export function MissionCreator({ today, now, projects, blocks, onCreate, onClose
   const line = useRef<HTMLInputElement>(null);
   const mirror = useRef<HTMLDivElement>(null);
   const areaInput = useRef<HTMLInputElement>(null);
+  const cursorPlaced = useRef(false);
 
   const options = useMemo(() => (projects ? areaOptions(projects) : []), [projects]);
+  const overridesRef = useRef(overrides);
+  overridesRef.current = overrides;
   const draft = creatorDraft(text, overrides, { today, areas: options });
   const date = draft.date;
   const itemsFor = (day: IsoDate) => dayItems(day, today, projects, blocks);
@@ -92,10 +108,37 @@ export function MissionCreator({ today, now, projects, blocks, onCreate, onClose
 
   // The field of the chip in focus gets the keyboard (the line and the area search are real inputs).
   useEffect(() => {
-    if (focus === 'line') line.current?.focus();
-    else if (focus === 'area') areaInput.current?.focus();
+    if (focus === 'line') {
+      line.current?.focus();
+      // Only the first time: a starting text leaves the cursor at its end (focus() alone puts it at the start).
+      if (!cursorPlaced.current && line.current) line.current.setSelectionRange(line.current.value.length, line.current.value.length);
+      cursorPlaced.current = true;
+    } else if (focus === 'area') areaInput.current?.focus();
     else (document.activeElement as HTMLElement | null)?.blur?.();
   }, [focus]);
+
+  useEffect(() => {
+    const input = line.current;
+    if (input) input.setSelectionRange(input.value.length, input.value.length);
+    syncMirror();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /**
+   * A chip's choice goes into the line. When the line cannot hold it (the piece would sit inside
+   * quotes), the chip keeps it as an override instead; either way the other source is dropped.
+   */
+  const choose = (kind: PieceKind, value: PieceValue, fallback: Partial<CreatorOverrides>) => {
+    const written = writePiece(textRef.current, kind, value, { today, areas: options });
+    const field = kind === 'time' ? 'time' : kind === 'area' ? 'area' : 'date';
+    if (written !== undefined) {
+      setText(written);
+      setOverrides((current) => {
+        const { [field]: _field, ...rest } = current;
+        if (field === 'date') delete rest.kind;
+        return rest;
+      });
+    } else setOverrides((current) => ({ ...current, ...fallback }));
+  };
 
   const goTo = (next: Focus) => {
     if (next === 'time') {
@@ -118,19 +161,19 @@ export function MissionCreator({ today, now, projects, blocks, onCreate, onClose
     if (busy) return;
     const mission = creatorMission(draft, projects ?? { missions: [] });
     if (!mission) {
-      setError('Escreva o que é a missão.');
+      setError('Escreva o que é a tarefa.');
       return goTo('line');
     }
     setBusy(true);
     const ok = await onCreate(mission, mission.scheduled ? overrides.position : undefined);
     setBusy(false);
     if (ok) onClose();
-    else setError('Não consegui criar a missão. O aviso está embaixo da página.');
+    else setError('Não consegui criar a tarefa. O aviso está embaixo da página.');
   };
 
   const setDialState = (next: DialState) => {
     setDial(next);
-    if (next.touched) setOverrides((current) => ({ ...current, time: dialTime(next) }));
+    if (next.touched) choose('time', dialTime(next), { time: dialTime(next) });
   };
 
   /** The DayStrip moved: its day (and, below level 0, the time and the place in the day) is the chip's value. */
@@ -142,9 +185,11 @@ export function MissionCreator({ today, now, projects, blocks, onCreate, onClose
       today, min: today, items: itemsFor(state.date), now, ...(draft.time ? { time: draft.time } : {}),
     });
     const result = outcome.done?.type === 'commit' ? outcome.done.result : { date: state.date };
+    const kind = creatorDraft(textRef.current, overridesRef.current, { today, areas: options }).kind;
+    choose(kind === 'scheduled' ? 'date' : 'deadline', result.date, { date: result.date });
+    if (state.level === 2 && result.time) choose('time', result.time, { time: result.time });
     setOverrides((current) => {
-      const next: CreatorOverrides = { ...current, date: result.date };
-      if (state.level === 2 && result.time) next.time = result.time;
+      const next = { ...current };
       if (result.position) next.position = result.position;
       else delete next.position;
       return next;
@@ -179,15 +224,22 @@ export function MissionCreator({ today, now, projects, blocks, onCreate, onClose
     }
     if (focus === 'date') {
       // Functional updates: a key can land before the field's last change re-rendered.
-      if (raw === ' ') setOverrides((current) => toggleKind(creatorDraft(text, current, { today, areas: options }), current));
-      else if (raw === 'Delete' || raw === 'Backspace') {
-        setOverrides(({ position: _position, ...rest }) => ({ ...rest, date: null }));
+      if (raw === ' ') {
+        const toggled = overridesRef.current.kind === undefined ? toggleDateKind(textRef.current, { today, areas: options }) : undefined;
+        if (toggled !== undefined) setText(toggled);
+        else setOverrides((current) => toggleKind(creatorDraft(textRef.current, current, { today, areas: options }), current));
+      } else if (raw === 'Delete' || raw === 'Backspace') {
+        // Both pieces go (⏳ and 📅): the chip's date is what the line says about the day.
+        const noDate = writePiece(textRef.current, 'date', null, { today, areas: options });
+        const cleared = noDate === undefined ? undefined : writePiece(noDate, 'deadline', null, { today, areas: options });
+        if (cleared !== undefined) setText(cleared);
+        setOverrides(({ position: _position, kind: _kind, date: _date, ...rest }) => (cleared !== undefined ? rest : { ...rest, date: null }));
       } else return false;
       return true;
     }
     if (focus === 'time') {
       if (raw === 'Delete' || raw === 'Backspace') {
-        setOverrides((current) => ({ ...current, time: null }));
+        choose('time', null, { time: null });
         return true;
       }
       if (!dial) return false;
@@ -204,11 +256,11 @@ export function MissionCreator({ today, now, projects, blocks, onCreate, onClose
       const next = (areaIndex + (raw === 'ArrowDown' ? 1 : -1) + count) % count;
       setAreaIndex(next);
       const option = areaResults[next]!;
-      setOverrides((current) => ({ ...current, area: option }));
+      choose('area', option, { area: option });
       return true;
     }
     if (raw === 'Backspace' && areaQuery === '') {
-      setOverrides((current) => ({ ...current, area: null }));
+      choose('area', null, { area: null });
       return true;
     }
     return false;
@@ -229,7 +281,7 @@ export function MissionCreator({ today, now, projects, blocks, onCreate, onClose
     setAreaQuery(query);
     setAreaIndex(0);
     const [best] = query.trim() ? searchAreas(query, options, 1) : [];
-    setOverrides((current) => ({ ...current, area: best ? best.option : null }));
+    choose('area', best ? best.option : null, { area: best ? best.option : null });
   };
 
   const pieces = segments(text, draft.parsed.tokens);
@@ -263,7 +315,7 @@ export function MissionCreator({ today, now, projects, blocks, onCreate, onClose
         ];
 
   return (
-    <Sheet label="NOVA MISSÃO" legend={legend} onDismiss={onClose} wide className="creator">
+    <Sheet label="NOVA TAREFA" legend={legend} onDismiss={onClose} wide className="creator">
       <div className={`creator__line${focus === 'line' ? ' creator__line--on' : ''}`} onClick={() => focus !== 'line' && goTo('line')}>
         <div className="creator__mirror" ref={mirror} aria-hidden="true">
           {pieces.map((piece, at) => (
@@ -281,7 +333,7 @@ export function MissionCreator({ today, now, projects, blocks, onCreate, onClose
           className="creator__input"
           value={text}
           spellCheck={false}
-          aria-label="Missão"
+          aria-label="Tarefa"
           onChange={(event) => {
             setText(event.target.value);
             setError(undefined);
@@ -312,7 +364,7 @@ export function MissionCreator({ today, now, projects, blocks, onCreate, onClose
             value={{ date: date ?? today, ...(draft.time ? { time: draft.time } : {}) }}
             today={today}
             now={now}
-            subject={draft.title || 'esta missão'}
+            subject={draft.title || 'esta tarefa'}
             itemsFor={itemsFor}
             onCommit={() => {}}
             onCancel={() => goTo('line')}
@@ -348,7 +400,7 @@ export function MissionCreator({ today, now, projects, blocks, onCreate, onClose
                   onMouseEnter={() => setAreaIndex(at)}
                   onClick={() => {
                     setAreaIndex(at);
-                    setOverrides((current) => ({ ...current, area: option }));
+                    choose('area', option, { area: option });
                   }}
                 >
                   {option.area !== undefined && <span className="creator__result-area">{option.area} ›</span>} {option.label}

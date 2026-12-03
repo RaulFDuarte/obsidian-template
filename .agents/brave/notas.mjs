@@ -1,6 +1,7 @@
 // Formato em disco: notas de grupo, Projetos e Caixa de Entrada.
 import fs from "node:fs";
 import path from "node:path";
+import { escreveu } from "./escritas.mjs";
 
 export const MARCA_CELULAR = "<!--celular-->";
 const LINK = /^\s*[-*]\s+\[((?:\\.|[^\]\\])*)\]\(<?((?:\\.|[^)\\])*?)>?\)\s*$/;
@@ -120,11 +121,12 @@ export function gravar(arquivo, texto) {
   const tmp = path.join(path.dirname(arquivo), `.${path.basename(arquivo)}.tmp`);
   fs.writeFileSync(tmp, texto);
   for (let tentativa = 0; ; tentativa++) {
-    try { fs.renameSync(tmp, arquivo); return true; } catch (e) {
+    try { fs.renameSync(tmp, arquivo); escreveu(arquivo); return true; } catch (e) {
       if (!PRESO.has(e.code)) throw e;
       if (tentativa < 10) { pausa(100); continue; }
       fs.writeFileSync(arquivo, texto);
       fs.rmSync(tmp, { force: true });
+      escreveu(arquivo);
       return true;
     }
   }

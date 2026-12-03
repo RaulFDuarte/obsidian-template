@@ -35,7 +35,8 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0.6rem 0.4rem;
-  max-width: 70%;
+  flex: 0 1 auto;
+  max-width: 55%;
 }
 
 .top-bar__app {
@@ -46,7 +47,7 @@
   gap: 0.35rem;
   color: var(--ink);
   text-decoration: none;
-  border-radius: 0.6rem;
+  border-radius: var(--radius-60);
 }
 
 .top-bar__app:focus-visible {
@@ -60,19 +61,19 @@
   height: 2.6rem;
   display: grid;
   place-items: center;
-  border-radius: 0.75rem;
-  background: rgb(255 255 255 / 14%);
-  transition: background-color 150ms ease;
+  border-radius: var(--radius-75);
+  background: var(--tint-14);
+  transition: background-color var(--dur-150) var(--ease);
 }
 
 .top-bar__app:hover .top-bar__tile {
-  background: rgb(255 255 255 / 24%);
+  background: var(--tint-24);
 }
 
 .top-bar__icon {
   width: 1.5rem;
   height: 1.5rem;
-  border-radius: 0.3rem;
+  border-radius: var(--radius-30);
 }
 
 .top-bar__icon--letter {
@@ -80,7 +81,7 @@
   place-items: center;
   font-weight: 700;
   font-size: 0.95rem;
-  background: var(--accent-side);
+  background: var(--color-accent);
   color: var(--bg);
 }
 
@@ -90,9 +91,9 @@
   bottom: -0.3rem;
   min-width: 1rem;
   padding: 0 0.2rem;
-  border-radius: 0.25rem;
+  border-radius: var(--radius-25);
   background: var(--surface-solid);
-  border: 1px solid rgb(255 255 255 / 25%);
+  border: 1px solid var(--tint-25);
   font-family: var(--font-mono);
   font-size: 0.6rem;
   line-height: 0.95rem;
@@ -111,7 +112,7 @@
 
 /* Keyboard selection on the top bar (↑ from the start of a section). */
 .top-bar__app--selected .top-bar__tile {
-  background: rgb(255 255 255 / 24%);
+  background: var(--tint-24);
   box-shadow: 0 0 0 2px var(--selection);
 }
 
@@ -130,7 +131,7 @@
   margin-top: 0.2rem;
   padding: 0.1rem 0.15rem;
   border: none;
-  border-radius: 0.35rem;
+  border-radius: var(--radius-35);
   background: none;
   color: var(--ink);
   font-family: var(--font-mono);
@@ -141,7 +142,7 @@
 
 .top-bar__weather:hover,
 .top-bar__weather--selected {
-  background: rgb(255 255 255 / 10%);
+  background: var(--tint-10);
 }
 
 .top-bar__weather--selected {
@@ -154,15 +155,15 @@
   left: 0;
   top: calc(100% + 0.35rem);
   padding: 0.25rem 0.5rem;
-  border-radius: 0.35rem;
+  border-radius: var(--radius-35);
   background: var(--surface-solid);
-  border: 1px solid rgb(255 255 255 / 15%);
+  border: 1px solid var(--tint-15);
   color: var(--ink-muted);
   font-size: 0.68rem;
   white-space: nowrap;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 120ms ease;
+  transition: opacity var(--dur-120) var(--ease);
 }
 
 .top-bar__weather:hover .top-bar__place,
@@ -206,10 +207,10 @@
   flex-direction: column;
   gap: 0.2rem;
   padding: 0.5rem;
-  border-radius: 0.8rem;
+  border-radius: var(--radius-80);
   background: var(--surface-raised);
-  border: 1px solid rgb(255 255 255 / 10%);
-  box-shadow: 0 1.5rem 3rem rgb(0 0 0 / 45%);
+  border: 1px solid var(--tint-10);
+  box-shadow: var(--shadow-menu);
 }
 
 .top-bar__app--row {
@@ -236,7 +237,7 @@
 
 .top-bar__app--row.top-bar__app--selected,
 .top-bar__app--row:hover {
-  background: rgb(255 255 255 / 8%);
+  background: var(--tint-8);
 }
 
 .top-bar__app--row.top-bar__app--selected .top-bar__tile {

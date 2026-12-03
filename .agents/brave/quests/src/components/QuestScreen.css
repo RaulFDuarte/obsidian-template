@@ -20,7 +20,7 @@
 .quest-screen__pip {
   width: 0.4rem;
   height: 0.4rem;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: transparent;
   border: 1px solid var(--ink-muted);
 }
@@ -30,24 +30,24 @@
 }
 
 .quest-screen__pip--current {
-  background: var(--accent-main);
-  border-color: var(--accent-main);
+  background: var(--color-priority);
+  border-color: var(--color-priority);
 }
 
 .quest-screen--side .quest-screen__pip--current {
-  background: var(--accent-side);
-  border-color: var(--accent-side);
+  background: var(--color-accent);
+  border-color: var(--color-accent);
 }
 
 .quest-screen__type {
   font-family: var(--font-mono);
   font-size: 0.75rem;
   letter-spacing: 0.2em;
-  color: var(--accent-main);
+  color: var(--color-priority);
 }
 
 .quest-screen--side .quest-screen__type {
-  color: var(--accent-side);
+  color: var(--color-accent);
 }
 
 .quest-screen__title {
@@ -92,12 +92,12 @@
   font-size: 1rem;
   font-weight: 500;
   padding: 0.9rem 2.75rem;
-  border-radius: 0.75rem;
+  border-radius: var(--radius-75);
   border: 1px solid transparent;
   background: var(--surface);
   color: var(--ink);
   cursor: pointer;
-  transition: background-color 150ms ease;
+  transition: background-color var(--dur-150) var(--ease);
 }
 
 .quest-screen__button:hover {
@@ -115,9 +115,9 @@
   right: 0.85rem;
   min-width: 1.4rem;
   padding: 0.1rem 0.35rem;
-  border: 1px solid rgb(255 255 255 / 22%);
+  border: 1px solid var(--tint-22);
   border-bottom-width: 2px;
-  border-radius: 0.3rem;
+  border-radius: var(--radius-30);
   font-family: var(--font-mono);
   font-size: 0.65rem;
   font-weight: 500;
@@ -127,22 +127,22 @@
 }
 
 .quest-screen__button--primary .quest-screen__kbd {
-  border-color: rgb(18 20 31 / 35%);
+  border-color: var(--bg-35);
   color: var(--bg);
 }
 
 .quest-screen__button--primary {
-  background: var(--accent-main);
+  background: var(--color-priority);
   color: var(--bg);
   font-weight: 700;
 }
 
 .quest-screen__button--primary:hover {
-  background: var(--accent-main-strong);
+  background: var(--color-priority-strong);
 }
 
 .quest-screen--side .quest-screen__button--primary {
-  background: var(--accent-side);
+  background: var(--color-accent);
 }
 
 .quest-screen__button--ghost {

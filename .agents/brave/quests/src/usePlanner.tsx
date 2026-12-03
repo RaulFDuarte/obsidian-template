@@ -2,7 +2,7 @@
  * Creating and scheduling (the L7 front): the sheets over the page and what
  * they write.
  *
- * - `openCreator()`: the mission creator (Q, or Enter on the MISSÕES heading).
+ * - `openCreator(text?)`: the mission creator (Q, or Enter on the TAREFAS heading), the line starting with `text`.
  * - `schedule(item)`: A on a scheduled mission or task in Hoje: the DayStrip, with the
  *   order in the day (level 1) and the time (level 2). Writes ⏳ (and the time) in
  *   Projetos, and the day's manual order when a place in it was chosen.
@@ -34,7 +34,7 @@ export interface SchedulableItem {
 }
 
 type PlannerSheet =
-  | { kind: 'creator' }
+  | { kind: 'creator'; text?: string }
   | { kind: 'schedule'; item: SchedulableItem }
   | { kind: 'postpone'; blockId: string }
   | { kind: 'variant'; blockId: string };
@@ -47,7 +47,7 @@ interface PlannerOptions {
   reloadProjects: () => void;
   setVariant: (blockId: string, variantId: string) => void;
   postponeBlock: (blockId: string, time: string) => void;
-  /** Something was written in Projetos: Hoje and Missões read again. */
+  /** Something was written in Projetos: Hoje and Tarefas read again. */
   onChanged: () => void;
   onNotice: (text: string | undefined) => void;
 }
@@ -107,7 +107,7 @@ export function usePlanner(options: PlannerOptions) {
 
   let element: ReactNode = null;
   if (sheet?.kind === 'creator') {
-    element = <MissionCreator today={today} now={now} projects={projects} blocks={blocks} onCreate={create} onClose={close} />;
+    element = <MissionCreator today={today} now={now} {...(sheet.text ? { textoInicial: sheet.text } : {})} projects={projects} blocks={blocks} onCreate={create} onClose={close} />;
   } else if (sheet?.kind === 'schedule') {
     const { item } = sheet;
     element = (
@@ -163,7 +163,8 @@ export function usePlanner(options: PlannerOptions) {
     /** A sheet has the keyboard. */
     open: element !== null,
     element,
-    openCreator: () => open({ kind: 'creator' }),
+    /** `text`: what the line starts with (Q with another day selected in Hoje: "21/12 "). */
+    openCreator: (text?: string) => open({ kind: 'creator', ...(text ? { text } : {}) }),
     schedule: (item: SchedulableItem) => open({ kind: 'schedule', item }),
     postponeBlock: (blockId: string) => open({ kind: 'postpone', blockId }),
     pickVariant: (blockId: string) => open({ kind: 'variant', blockId }),

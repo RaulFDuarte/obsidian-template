@@ -33,9 +33,10 @@ export function useElapsed(startedAt: string): string {
 
 /**
  * QuestScreen in focus mode, the center of the page's D mode: one mission, a
- * running timer, a note field. The keys (E end, A postpone, G go to the
+ * running timer, a note field. The keys (Esc end, A postpone, G go to the
  * group, N write a note) come from the page (App.tsx's center model); in
- * the note field Enter saves and Esc leaves it.
+ * the note field Enter saves, and Esc clears a draft and then leaves it
+ * (the next Esc ends the focus, as everywhere else).
  */
 export function FocusScreen({
   quest,
@@ -67,12 +68,12 @@ export function FocusScreen({
   return (
     <QuestScreen
       quest={quest}
-      kicker="MISSÃO EM FOCO"
+      kicker="TAREFA EM FOCO"
       position={1}
       total={1}
       timer={timer}
-      labels={{ complete: 'Encerrar foco', snooze: 'Adiar', skip: 'Ir para o grupo' }}
-      shortcuts={{ complete: 'E', snooze: 'A', skip: 'G' }}
+      labels={{ complete: 'Encerrar', snooze: 'Adiar', skip: 'Ir ao grupo' }}
+      shortcuts={{ complete: 'Esc', snooze: 'A', skip: 'G' }}
       selected={selected}
       {...(onSelect ? { onSelect } : {})}
       onComplete={onEnd}
@@ -86,9 +87,9 @@ export function FocusScreen({
         onMouseEnter={() => onSelect?.(3)}
         onFocusCapture={() => onSelect?.(3)}
       >
-        <NoteInput ref={noteRef} onSave={onAddNote} />
+        <NoteInput ref={noteRef} onSave={onAddNote} clearOnEscape />
         <kbd className="focus-screen__note-kbd" aria-hidden="true">
-          N
+          I
         </kbd>
       </div>
     </QuestScreen>

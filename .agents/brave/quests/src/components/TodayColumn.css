@@ -28,17 +28,17 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  border-radius: 0.6rem;
+  border-radius: var(--radius-60);
   background: var(--surface);
-  box-shadow: inset 3px 0 0 var(--accent-side);
+  box-shadow: inset 3px 0 0 var(--color-accent);
 }
 
 .today__row--block {
-  box-shadow: inset 3px 0 0 var(--accent-main);
+  box-shadow: inset 3px 0 0 var(--color-priority);
 }
 
 .today__row--now {
-  background: color-mix(in srgb, var(--accent-main) 14%, var(--surface));
+  background: color-mix(in srgb, var(--color-priority) 14%, var(--surface));
 }
 
 .today__row--done {
@@ -64,7 +64,7 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-  border-radius: 0.6rem;
+  border-radius: var(--radius-60);
 }
 
 .today__time {
@@ -88,6 +88,19 @@
   font-weight: 500;
   line-height: 1.25;
   overflow-wrap: anywhere;
+  /* Two lines at most, with an ellipsis; the whole title only on the selected row. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+.today__row--selected .today__title {
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
 }
 
 .today__count {
@@ -112,16 +125,16 @@
 }
 
 .today__late {
-  color: var(--accent-down);
+  color: var(--color-late);
 }
 
 /* Today's variant of a block, in the block's own heading. */
 .today__variant {
-  color: var(--accent-side);
+  color: var(--color-accent);
 }
 
 .today__shifted {
-  color: var(--accent-main);
+  color: var(--color-priority);
 }
 
 .today__done {
@@ -131,13 +144,13 @@
   transform: translateY(-50%);
   width: 1.6rem;
   height: 1.6rem;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--ink-muted);
   background: var(--surface-solid);
   color: var(--ink-muted);
   cursor: pointer;
   opacity: 0;
-  transition: opacity 150ms ease;
+  transition: opacity var(--dur-150) var(--ease);
 }
 
 .today--active .today__row--selected .today__done,
@@ -147,8 +160,8 @@
 }
 
 .today__done:hover {
-  color: var(--accent-side);
-  border-color: var(--accent-side);
+  color: var(--color-accent);
+  border-color: var(--color-accent);
 }
 
 /* The selected row's sub-items take the whole width under it. */
@@ -160,9 +173,9 @@
   padding-left: 4.5rem;
 }
 
-/* A Missões card dragged over the day: it lands today. */
+/* A Tarefas card dragged over the day: it lands today. */
 .today--drop .today__rows {
-  border-radius: 0.7rem;
-  outline: 1.5px dashed var(--accent-amber);
+  border-radius: var(--radius-70);
+  outline: 1.5px dashed var(--color-pending);
   outline-offset: 4px;
 }

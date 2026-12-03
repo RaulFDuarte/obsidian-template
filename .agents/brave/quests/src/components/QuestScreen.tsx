@@ -68,7 +68,7 @@ export function QuestScreen({
   onSkip,
   onSnooze,
 }: QuestScreenProps) {
-  const typeLabel = kicker ?? (quest.type === 'main' ? 'MISSÃO PRINCIPAL' : 'MISSÃO SECUNDÁRIA');
+  const typeLabel = kicker ?? (quest.type === 'main' ? 'TAREFA PRINCIPAL' : 'TAREFA SECUNDÁRIA');
 
   return (
     <div className={`quest-screen quest-screen--${quest.type}`}>

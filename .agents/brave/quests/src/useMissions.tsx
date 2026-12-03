@@ -1,5 +1,5 @@
 /**
- * Missões: one list with the Brave tab groups and the undated tasks of
+ * Tarefas: one list with the Brave tab groups and the undated tasks of
  * Projetos (the service merges them, fontes/missoes.mjs). The rules live in
  * backlog.ts; this hook is the state of one view and what its keys do.
  *
@@ -17,11 +17,11 @@
  * Enter writes the day. How much fits in a day is never shown here:
  * capacity is variable and hidden by design.
  *
- * The MISSÕES heading is selectable: Enter there creates a mission.
+ * The TAREFAS heading is selectable: Enter there creates a mission.
  *
  * A group deleted in Brave isn't a card: its task waits as `[/]` and the
  * column asks about it on top, one at a time (C done, Enter reopen now,
- * Space keep as a mission). N opens a card's notes with a field to add one.
+ * Space keep as a mission). I opens a card's notes with a field to add one.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -64,7 +64,7 @@ const LEGENDS: Record<'plain' | 'box-open' | 'in-box' | 'deleted' | 'notes', Leg
   deleted: [
     [['C'], 'concluir'],
     [['Enter'], 'reabrir agora'],
-    [['Espaço'], 'manter missão'],
+    [['Espaço'], 'manter tarefa'],
   ],
   notes: [
     [['Enter'], 'salvar nota'],
@@ -76,7 +76,7 @@ const LEGENDS: Record<'plain' | 'box-open' | 'in-box' | 'deleted' | 'notes', Leg
     [['Shift', '↑', '↓'], 'comparar'],
     [['A'], 'adiar'],
     [['Shift', '→'], 'levar ao calendário'],
-    [['N'], 'notas'],
+    [['I'], 'notas'],
   ],
   'box-open': [
     [['↑', '↓'], 'escolher'],
@@ -93,7 +93,7 @@ const LEGENDS: Record<'plain' | 'box-open' | 'in-box' | 'deleted' | 'notes', Leg
   ],
 };
 
-const TITLE_LEGEND: Legend = [[['Enter'], 'criar missão']];
+const TITLE_LEGEND: Legend = [[['Enter'], 'criar tarefa']];
 
 interface MissionsOptions {
   enabled: boolean;
@@ -105,7 +105,7 @@ interface MissionsOptions {
   onPlace: (item: BacklogItem) => void;
   /** The card being taken to the calendar: dimmed here until it lands or the ghost is dropped. */
   placing?: string | undefined;
-  /** Enter on the MISSÕES heading. */
+  /** Enter on the TAREFAS heading. */
   onCreate: () => void;
   /** What the selected card shows when it grows: sub-items of Projetos or the note's first tabs. */
   detailsFor: (item: BacklogItem) => CardDetails | undefined;
@@ -283,7 +283,7 @@ export function useMissions({ enabled, today, turn, onOpen, onPlace, placing, on
       if (cmd === 'complete') decideDeleted(id, false);
       else if (cmd === 'toggle') decideDeleted(id, true);
       else if (cmd === 'open') open(id);
-      else return cmd === 'move-up' || cmd === 'move-down' || cmd === 'move-right' || cmd === 'postpone' || cmd === 'notes';
+      else return cmd === 'move-up' || cmd === 'move-down' || cmd === 'move-right' || cmd === 'postpone' || cmd === 'card-notes';
       return true;
     }
     if (cmd === 'move-up' || cmd === 'move-down') {
@@ -305,7 +305,7 @@ export function useMissions({ enabled, today, turn, onOpen, onPlace, placing, on
     if (inBox) return false;
     if (cmd === 'postpone') postpone(id);
     else if (cmd === 'move-right') place(id);
-    else if (cmd === 'notes') setNotesOpen((value) => !value);
+    else if (cmd === 'card-notes') setNotesOpen((value) => !value);
     else return false;
     return true;
   };
@@ -356,7 +356,7 @@ export function useMissions({ enabled, today, turn, onOpen, onPlace, placing, on
 
   const model: SectionModel = {
     id: 'missoes',
-    label: 'MISSÕES',
+    label: 'TAREFAS',
     count: display.length,
     selected,
     select: (index) => {
@@ -396,7 +396,7 @@ export function useMissions({ enabled, today, turn, onOpen, onPlace, placing, on
       items === 'loading' ? null : first ? (
         <>
           <span className="summary__title">{first.title}</span>
-          <span className="summary__meta">{display.length === 1 ? '1 missão agora' : `${display.length} missões agora`}</span>
+          <span className="summary__meta">{display.length === 1 ? '1 tarefa agora' : `${display.length} tarefas agora`}</span>
         </>
       ) : (
         <span className="summary__meta">{items === undefined ? 'serviço fora do ar' : 'pronto por hoje'}</span>

@@ -1,4 +1,4 @@
-import { useState, type DragEvent, type ReactNode } from 'react';
+import { useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 import { MONTHS, MONTHS_SHORT, WEEKDAYS_SHORT, splitDate, toMinutes, weekday, type IsoDate } from './tempo/datas.ts';
 import { gridHours, isWeekend, rowWeek, sameMonth, VIEW_NAMES, VIEWS, type CalendarItem, type CalendarView } from '../calendar.ts';
 import { MISSION_DRAG } from './Backlog.tsx';
@@ -9,7 +9,7 @@ import './Calendar.css';
  * draws it and maps the mouse). Presentational, like the other columns.
  *
  * Mouse: a click picks a day or an item, a double click on a month day opens
- * its week, and a Missões card dropped on a day lands there (Alt = prazo).
+ * its week, and a Tarefas card dropped on a day lands there (Alt = prazo).
  */
 
 export interface CalendarCursor {
@@ -19,11 +19,11 @@ export interface CalendarCursor {
 }
 
 interface DropProps {
-  /** A Missões card dropped on a day: its id, and Alt held (📅 instead of ⏳). */
+  /** A Tarefas card dropped on a day: its id, and Alt held (📅 instead of ⏳). */
   onDrop: (date: IsoDate, cardId: string, due: boolean) => void;
 }
 
-/** Day cells take a Missões card dragged over them. */
+/** Day cells take a Tarefas card dragged over them. */
 function useDropTarget({ onDrop }: DropProps) {
   const [over, setOver] = useState<IsoDate>();
   const props = (date: IsoDate) => ({
@@ -45,7 +45,7 @@ function useDropTarget({ onDrop }: DropProps) {
   return { over, props };
 }
 
-/** The HOJE heading with the view switch (Shift+←/→ on it) and the period on screen. */
+/** The HOJE heading with the view switch (Ctrl+←/→ on it) and the period on screen. */
 export function CalendarHeader({ view, period, titled, onView }: { view: CalendarView; period?: string; titled?: boolean; onView: (view: CalendarView) => void }) {
   return (
     <header className={`calendar__header${titled ? ' calendar__header--titled' : ''}`}>
@@ -81,7 +81,7 @@ export function monthPeriod(date: IsoDate): string {
   return `${MONTHS[month - 1]} ${year}`;
 }
 
-function ItemLine({ item, selected, compact, onClick }: { item: CalendarItem; selected: boolean; compact?: boolean; onClick?: () => void }) {
+function ItemLine({ item, selected, compact, onClick }: { item: CalendarItem; selected: boolean; compact?: boolean; onClick?: (event: MouseEvent) => void }) {
   return (
     <li
       className={[
@@ -236,9 +236,10 @@ interface MonthProps extends DropProps {
   month: IsoDate;
   itemsFor: (date: IsoDate) => CalendarItem[];
   today: IsoDate;
-  cursor?: IsoDate | undefined;
-  onPick: (date: IsoDate) => void;
-  /** Double click (Enter on the keyboard): the day's week. */
+  /** The keyboard's place: the day and the chip on it (-1 = only the day, as with the ghost). */
+  cursor?: CalendarCursor | undefined;
+  onPick: (cursor: CalendarCursor) => void;
+  /** Double click (S on the keyboard): the day's week. */
   onOpenDay: (date: IsoDate) => void;
 }
 
@@ -271,19 +272,28 @@ export function MonthGrid({ weeks, month, itemsFor, today, cursor, onPick, onOpe
                   isWeekend(date) && 'month__day--weekend',
                   date === today && 'month__day--today',
                   date < today && 'month__day--past',
-                  cursor === date && 'month__day--cursor',
+                  cursor?.date === date && 'month__day--cursor',
                   drop.over === date && 'month__day--drop',
                 ]
                   .filter(Boolean)
                   .join(' ')}
-                onClick={() => onPick(date)}
+                onClick={() => onPick({ date, index: 0 })}
                 onDoubleClick={() => onOpenDay(date)}
                 {...drop.props(date)}
               >
                 <span className="month__number">{splitDate(date)[2]}</span>
                 <ul className="month__chips">
-                  {items.map((item) => (
-                    <ItemLine key={item.key} item={item} compact selected={false} />
+                  {items.map((item, index) => (
+                    <ItemLine
+                      key={item.key}
+                      item={item}
+                      compact
+                      selected={cursor?.date === date && cursor.index === index}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onPick({ date, index });
+                      }}
+                    />
                   ))}
                 </ul>
               </div>

@@ -2,8 +2,8 @@
 export const SOLTAS = "_Soltas_";
 const ID_SOLTAS = "soltas";
 
-// A página de uma missão (tarefa do Projetos que virou grupo) é uma aba de verdade do grupo: a própria nova
-// aba da extensão, em foco naquela missão.
+// A página de uma tarefa (tarefa do Projetos que virou grupo) é uma aba de verdade do grupo: a própria nova
+// aba da extensão, em foco naquela tarefa.
 const PAGINA_MISSAO = /^chrome-extension:\/\/[a-p]{32}\/quests\/index\.html\?missao=[\w-]+$/;
 export function gerenciada(url) {
   return !!url && (PAGINA_MISSAO.test(url) || !/^(chrome|brave):\/\/newtab|^about:blank|^chrome-extension:/.test(url));

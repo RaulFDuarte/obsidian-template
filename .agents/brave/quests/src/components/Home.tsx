@@ -13,7 +13,7 @@ const NARROW = 2;
 const SCROLL_MARGIN = 40;
 /** Breathing room above/below a vertically scrolled focused item, in px. */
 const VERTICAL_SCROLL_MARGIN = 16;
-/** Any focused item across Missões, Do dia, Hoje (day/week/month/ghost) and YouTube. */
+/** Any focused item across Tarefas, Do dia, Hoje (day/week/month/ghost) and YouTube. */
 const SELECTED_SELECTOR = [
   '.backlog__card--selected',
   '.backlog__deleted--selected',
@@ -47,7 +47,7 @@ interface HomeProps {
   paused: boolean;
   onOpenConfig: () => void;
   notice?: string | undefined;
-  /** Q (and Enter on the MISSÕES heading): the mission creator. */
+  /** Q (and Enter on the TAREFAS heading): the mission creator. */
   onCreateMission: () => void;
   /** P: Projetos. */
   onOpenProjects: () => void;
@@ -77,7 +77,7 @@ type Area = SectionId | 'center' | 'top';
  * whole column, the rest blurred; no Enter needed. Esc or ↑ at its top
  * collapses it back to the center.
  *
- * Headings: a section with a `title` (HOJE, MISSÕES) has its heading as a
+ * Headings: a section with a `title` (HOJE, TAREFAS) has its heading as a
  * stop of the keyboard: ↑ at its first item lands on it, ↓ goes back.
  *
  * The top bar is an area too: ↑ at the start of a section (or of the
@@ -154,6 +154,31 @@ export function Home(props: HomeProps) {
     goTo('top');
   };
 
+  // The focus leaves with the pointer or the window: an expanded section goes back to its column
+  // (the keyboard-focused one too, whose panel the mouse never entered, so no mouseleave would fire).
+  useEffect(() => {
+    const leave = () => {
+      if (!expanded || grabbing) return;
+      if (mode === 'D') goTo('center');
+      else setCollapsed(true);
+    };
+    const onOut = (event: globalThis.MouseEvent) => {
+      if (event.relatedTarget === null && mouseMoved) leave();
+    };
+    document.addEventListener('mouseout', onOut);
+    window.addEventListener('blur', leave);
+    return () => {
+      document.removeEventListener('mouseout', onOut);
+      window.removeEventListener('blur', leave);
+    };
+  });
+
+  // Each section is told whether it has the focus (a collapsed or unfocused one doesn't).
+  const focusedId = collapsed ? undefined : current;
+  useEffect(() => {
+    for (const { model } of sections) model.setFocus?.(model.id === focusedId);
+  });
+
   /** ←/→ past a section's edge: the next one. */
   const step = (cmd: HomeCommand) => {
     const at = ids.indexOf(current as SectionId);
@@ -169,6 +194,7 @@ export function Home(props: HomeProps) {
     }
     if (current === 'top') {
       if (top.command(cmd)) return;
+      if (cmd === 'up') return top.address.focus();
       if (cmd === 'down' || cmd === 'back') goTo(belowTop);
       return;
     }
@@ -217,6 +243,11 @@ export function Home(props: HomeProps) {
     }
   };
 
+  // A screen over the page takes the keyboard from the address bar.
+  useEffect(() => {
+    if (paused) top.address.blur();
+  }, [paused]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const global = (action: GlobalAction) => {
     if (action === 'create') return props.onCreateMission();
     if (action === 'projects') return props.onOpenProjects();
@@ -231,13 +262,20 @@ export function Home(props: HomeProps) {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (paused || event.altKey || event.ctrlKey || event.metaKey || ownedByTarget(event)) return;
+      // Ctrl+L, F6 and Alt+D (the browser's own keys for the address bar) take the keyboard back to it.
+      if (!paused && !event.metaKey && !event.shiftKey && ((event.ctrlKey && !event.altKey && event.key.toLowerCase() === 'l') || (event.altKey && !event.ctrlKey && event.key.toLowerCase() === 'd') || (event.key === 'F6' && !event.ctrlKey && !event.altKey))) {
+        event.preventDefault();
+        return top.address.focus();
+      }
+      if (paused || event.altKey || event.metaKey || ownedByTarget(event)) return;
+      // Ctrl is only the period keys (Ctrl+←/→): the rest stays the browser's.
+      if (event.ctrlKey && !event.key.startsWith('Arrow')) return;
       const modal = current !== 'top' && current !== 'center' && section?.model.modal === true;
-      if (event.key === ',' && !modal) {
+      if (event.key === ',' && !modal && !event.ctrlKey) {
         event.preventDefault();
         return onOpenConfig();
       }
-      if (!modal && top.shortcut(event)) return event.preventDefault();
+      if (!modal && !event.ctrlKey && top.shortcut(event)) return event.preventDefault();
       const action = modal ? undefined : globalFor(event);
       if (action) {
         lastInput.current = 'keyboard';
@@ -341,8 +379,11 @@ export function Home(props: HomeProps) {
   });
   useEffect(() => () => focusObserver.current?.disconnect(), []);
 
+  const typing = top.address.focused;
   const legend: Legend =
-    current === 'top'
+    typing
+      ? top.address.legend
+      : current === 'top'
       ? top.legend
       : current === 'center'
         ? [...(center?.legend ?? []), ...(ids.length ? ([[['↓'], 'seções']] as Legend) : [])]
@@ -434,7 +475,7 @@ export function Home(props: HomeProps) {
         <footer className="home__footer">
           {notice && <p className="home__notice">{notice}</p>}
           <p className="home__keys keys" aria-hidden="true">
-            {[...legend, ...(modalNow ? [] : GLOBAL_LEGEND)].map(([keys, label], index) => (
+            {[...legend, ...(modalNow || typing ? [] : GLOBAL_LEGEND)].map(([keys, label], index) => (
               <span key={`${index}-${label}`}>
                 {keys.map((key) => (
                   <kbd key={key}>{key}</kbd>

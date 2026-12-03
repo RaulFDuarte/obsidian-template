@@ -1,6 +1,6 @@
-import type { Block, BlockVariant, Quest } from '../types.ts';
-import { getActiveVariant } from '../blockVariant.ts';
-import './Dashboard.css';
+import type { Block, BlockVariant, Quest } from "../types.ts";
+import { getActiveVariant } from "../blockVariant.ts";
+import "./Dashboard.css";
 
 interface DashboardProps {
   block: Block;
@@ -22,12 +22,12 @@ interface DashboardProps {
   compact?: boolean;
 }
 
-const STATUS_LABEL: Record<Quest['status'], string> = {
-  pending: '',
-  done: 'feita',
-  skipped: 'pulada',
-  snoozed: 'adiada',
-  waiting: 'aguardando',
+const STATUS_LABEL: Record<Quest["status"], string> = {
+  pending: "",
+  done: "feita",
+  skipped: "pulada",
+  snoozed: "adiada",
+  waiting: "aguardando",
 };
 
 /**
@@ -41,22 +41,41 @@ const STATUS_LABEL: Record<Quest['status'], string> = {
  * else doesn't belong in the active view until it's manually unblocked.
  */
 export function Dashboard(props: DashboardProps) {
-  const { block, questsById, onStart, onChangeVariant, onMarkWaiting, onUnblock, onToggleDone, selected = -1, compact = false } = props;
+  const {
+    block,
+    questsById,
+    onStart,
+    onChangeVariant,
+    onMarkWaiting,
+    onUnblock,
+    onToggleDone,
+    selected = -1,
+    compact = false,
+  } = props;
   const variant: BlockVariant = getActiveVariant(block);
-  const allQuests = variant.questIds.map((id) => questsById.get(id)).filter((quest): quest is Quest => quest !== undefined);
-  const quests = allQuests.filter((quest) => quest.status !== 'waiting');
-  const waitingQuests = allQuests.filter((quest) => quest.status === 'waiting');
+  const allQuests = variant.questIds
+    .map((id) => questsById.get(id))
+    .filter((quest): quest is Quest => quest !== undefined);
+  const quests = allQuests.filter((quest) => quest.status !== "waiting");
+  const waitingQuests = allQuests.filter((quest) => quest.status === "waiting");
 
-  const remaining = quests.filter((quest) => quest.status === 'pending' || quest.status === 'snoozed').length;
-  const startLabel = remaining === 0 ? 'Bloco concluído' : remaining === quests.length ? 'Iniciar bloco' : 'Continuar bloco';
+  const remaining = quests.filter(
+    (quest) => quest.status === "pending" || quest.status === "snoozed",
+  ).length;
+  const startLabel =
+    remaining === 0
+      ? "Bloco concluído"
+      : remaining === quests.length
+        ? "Iniciar bloco"
+        : "Continuar bloco";
 
   const questTitle = (quest: Quest) =>
     onToggleDone ? (
       <button
         type="button"
         className="dashboard__quest-title dashboard__quest-toggle"
-        aria-pressed={quest.status === 'done'}
-        title={quest.status === 'done' ? 'Desmarcar (C)' : 'Concluir (C)'}
+        aria-pressed={quest.status === "done"}
+        title={quest.status === "done" ? "Desmarcar (C)" : "Concluir (C)"}
         onClick={() => onToggleDone(quest.id)}
       >
         {quest.title}
@@ -77,20 +96,32 @@ export function Dashboard(props: DashboardProps) {
           {quests.map((quest, index) => (
             <li
               key={quest.id}
-              className={`dashboard__quest dashboard__chip dashboard__quest--${quest.status}${index === selected ? ' dashboard__quest--selected' : ''}`}
+              className={`dashboard__quest dashboard__chip dashboard__quest--${quest.status}${index === selected ? " dashboard__quest--selected" : ""}`}
             >
-              <span className={`dashboard__quest-dot dashboard__quest-dot--${quest.type}`} aria-hidden="true" />
+              <span
+                className={`dashboard__quest-dot dashboard__quest-dot--${quest.type}`}
+                aria-hidden="true"
+              />
               {questTitle(quest)}
             </li>
           ))}
         </ul>
         <div className="dashboard__strip-actions">
-          <button type="button" className="dashboard__small dashboard__small--primary" onClick={onStart} disabled={remaining === 0}>
+          <button
+            type="button"
+            className="dashboard__small dashboard__small--primary"
+            onClick={onStart}
+            disabled={remaining === 0}
+          >
             {startLabel}
           </button>
           {block.variants.length > 1 && (
-            <button type="button" className="dashboard__small" onClick={onChangeVariant}>
-              Trocar variante
+            <button
+              type="button"
+              className="dashboard__small"
+              onClick={onChangeVariant}
+            >
+              Próxima variante
             </button>
           )}
         </div>
@@ -107,13 +138,24 @@ export function Dashboard(props: DashboardProps) {
         {quests.map((quest, index) => (
           <li
             key={quest.id}
-            className={`dashboard__quest dashboard__quest--${quest.status}${index === selected ? ' dashboard__quest--selected' : ''}`}
+            className={`dashboard__quest dashboard__quest--${quest.status}${index === selected ? " dashboard__quest--selected" : ""}`}
           >
-            <span className={`dashboard__quest-dot dashboard__quest-dot--${quest.type}`} aria-hidden="true" />
+            <span
+              className={`dashboard__quest-dot dashboard__quest-dot--${quest.type}`}
+              aria-hidden="true"
+            />
             {questTitle(quest)}
-            {STATUS_LABEL[quest.status] && <span className="dashboard__quest-status">{STATUS_LABEL[quest.status]}</span>}
-            {(quest.status === 'pending' || quest.status === 'snoozed') && (
-              <button type="button" className="dashboard__quest-action" onClick={() => onMarkWaiting(quest.id)}>
+            {STATUS_LABEL[quest.status] && (
+              <span className="dashboard__quest-status">
+                {STATUS_LABEL[quest.status]}
+              </span>
+            )}
+            {(quest.status === "pending" || quest.status === "snoozed") && (
+              <button
+                type="button"
+                className="dashboard__quest-action"
+                onClick={() => onMarkWaiting(quest.id)}
+              >
                 Aguardando
               </button>
             )}
@@ -122,29 +164,52 @@ export function Dashboard(props: DashboardProps) {
       </ul>
 
       {waitingQuests.length > 0 && (
-        <>
-          <span className="dashboard__label dashboard__label--secondary">AGUARDANDO TERCEIROS</span>
-          <ul className="dashboard__quests">
-            {waitingQuests.map((quest) => (
-              <li key={quest.id} className="dashboard__quest dashboard__quest--waiting">
-                <span className={`dashboard__quest-dot dashboard__quest-dot--${quest.type}`} aria-hidden="true" />
-                <span className="dashboard__quest-title">{quest.title}</span>
-                <button type="button" className="dashboard__quest-action" onClick={() => onUnblock(quest.id)}>
-                  Desbloquear
-                </button>
-              </li>
-            ))}
-          </ul>
-        </>
+        <div className="dashboard__waiting">
+          <div className="dashboard__waiting-inner">
+            <span className="dashboard__label dashboard__label--secondary">
+              AGUARDANDO TERCEIROS
+            </span>
+            <ul className="dashboard__quests">
+              {waitingQuests.map((quest) => (
+                <li
+                  key={quest.id}
+                  className="dashboard__quest dashboard__quest--waiting"
+                >
+                  <span
+                    className={`dashboard__quest-dot dashboard__quest-dot--${quest.type}`}
+                    aria-hidden="true"
+                  />
+                  <span className="dashboard__quest-title">{quest.title}</span>
+                  <button
+                    type="button"
+                    className="dashboard__quest-action"
+                    onClick={() => onUnblock(quest.id)}
+                  >
+                    Desbloquear
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
       )}
 
       <div className="dashboard__actions">
-        <button type="button" className="dashboard__button dashboard__button--primary" onClick={onStart} disabled={remaining === 0}>
+        <button
+          type="button"
+          className="dashboard__button dashboard__button--primary"
+          onClick={onStart}
+          disabled={remaining === 0}
+        >
           {startLabel}
         </button>
         {block.variants.length > 1 && (
-          <button type="button" className="dashboard__button dashboard__button--ghost" onClick={onChangeVariant}>
-            Trocar variante
+          <button
+            type="button"
+            className="dashboard__button dashboard__button--ghost"
+            onClick={onChangeVariant}
+          >
+            Próxima variante
           </button>
         )}
       </div>

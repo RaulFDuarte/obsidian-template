@@ -30,6 +30,8 @@ export type TodayRow =
       category?: string;
       overdue: boolean;
       due: boolean;
+      /** Done (a past or future day lists the ones already ticked). */
+      done?: boolean;
       /** The Brave group it is, when it is one. */
       group?: string;
     };
@@ -40,6 +42,8 @@ interface TodayColumnProps {
   rows: TodayRow[];
   loading: boolean;
   unavailable: boolean;
+  /** The column shows today (the overdue ones and "prazo hoje" only make sense there). */
+  isToday: boolean;
   hint?: string | undefined;
   /** Index of the selected row, or -1 when this column isn't the active one. */
   selected: number;
@@ -48,12 +52,12 @@ interface TodayColumnProps {
   onSelect: (index: number) => void;
   onOpen: (index: number) => void;
   onComplete: (id: string) => void;
-  /** A Missões card dropped here: it lands today (Alt = prazo). */
+  /** A Tarefas card dropped here: it lands today (Alt = prazo). */
   onDrop: (cardId: string, due: boolean) => void;
 }
 
 /** "Hoje" column: routine blocks and today's agenda by time. Presentational. */
-export function TodayColumn({ header, rows, loading, unavailable, hint, selected, details, onSelect, onOpen, onComplete, onDrop }: TodayColumnProps) {
+export function TodayColumn({ header, rows, loading, unavailable, isToday, hint, selected, details, onSelect, onOpen, onComplete, onDrop }: TodayColumnProps) {
   const [over, setOver] = useState(false);
   return (
     <section
@@ -77,7 +81,7 @@ export function TodayColumn({ header, rows, loading, unavailable, hint, selected
     >
       {header}
       {unavailable && <p className="today__empty">Serviço flow-brave fora do ar.</p>}
-      {!loading && !unavailable && rows.length === 0 && <p className="today__empty">Nada marcado para hoje.</p>}
+      {!loading && !unavailable && rows.length === 0 && <p className="today__empty">{isToday ? 'Nada marcado para hoje.' : 'Nada marcado neste dia.'}</p>}
       <ul className="today__rows">
         {rows.map((row, index) => (
           <li
@@ -87,6 +91,7 @@ export function TodayColumn({ header, rows, loading, unavailable, hint, selected
               `today__row--${row.kind}`,
               row.kind === 'block' && row.now && 'today__row--now',
               row.kind === 'block' && row.total > 0 && row.done === row.total && 'today__row--done',
+              row.kind === 'task' && row.done && 'today__row--done',
               index === selected && 'today__row--selected',
             ]
               .filter(Boolean)
@@ -120,14 +125,14 @@ export function TodayColumn({ header, rows, loading, unavailable, hint, selected
                 {row.kind === 'task' && (row.overdue || row.due || row.category || row.group) && (
                   <span className="today__meta">
                     {row.overdue && <span className="today__late">atrasada</span>}
-                    {!row.overdue && row.due && <span className="today__late">prazo hoje</span>}
+                    {!row.overdue && row.due && <span className="today__late">{isToday ? 'prazo hoje' : 'prazo'}</span>}
                     {row.group && <span>grupo</span>}
                     {row.category && <span>{row.category}</span>}
                   </span>
                 )}
               </span>
             </button>
-            {row.kind === 'task' && (
+            {row.kind === 'task' && !row.done && (
               <button type="button" className="today__done" onClick={() => onComplete(row.id)} title="Concluir (C)">
                 ✓
               </button>

@@ -11,16 +11,16 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid rgb(255 255 255 / 6%);
+  border-right: 1px solid var(--tint-6);
 }
 
 .notes__search {
   flex: none;
   margin: 0.9rem 0.9rem 0.5rem;
   padding: 0.6rem 0.8rem;
-  border: 1px solid rgb(255 255 255 / 16%);
-  border-radius: 0.6rem;
-  background: rgb(0 0 0 / 28%);
+  border: 1px solid var(--tint-16);
+  border-radius: var(--radius-60);
+  background: var(--shade-28);
   color: var(--ink);
   font: inherit;
   font-size: 0.95rem;
@@ -29,7 +29,7 @@
 
 .notes__search:focus {
   border-color: var(--selection);
-  box-shadow: 0 0 0 3px rgb(237 235 250 / 12%);
+  box-shadow: 0 0 0 3px var(--ink-12);
 }
 
 .notes__search::placeholder {
@@ -57,7 +57,7 @@
   gap: 0.5rem;
   padding: 0.32rem 0.6rem;
   border: none;
-  border-radius: 0.45rem;
+  border-radius: var(--radius-45);
   background: transparent;
   color: var(--ink);
   font: inherit;
@@ -67,7 +67,7 @@
 }
 
 .notes__item:hover {
-  background: rgb(255 255 255 / 5%);
+  background: var(--tint-5);
 }
 
 .notes__item--current {
@@ -88,7 +88,7 @@
 }
 
 .notes__item--create {
-  color: var(--accent-side);
+  color: var(--color-accent);
 }
 
 .notes__hit-head {
@@ -114,7 +114,7 @@
 }
 
 .notes__name--pasta {
-  color: #cfcde4;
+  color: var(--ink-soft);
 }
 
 .notes__name--anexo,
@@ -147,9 +147,9 @@
   width: 100%;
   margin: 0.1rem 0;
   padding: 0.3rem 0.6rem;
-  border: 1px solid var(--accent-side);
-  border-radius: 0.45rem;
-  background: rgb(0 0 0 / 28%);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-45);
+  background: var(--shade-28);
   color: var(--ink);
   font: inherit;
   font-size: 0.88rem;
@@ -203,12 +203,12 @@
 }
 
 .notes__status--saved {
-  color: var(--accent-side);
+  color: var(--color-accent);
 }
 
 .notes__status--conflict,
 .notes__status--error {
-  color: var(--accent-amber);
+  color: var(--color-pending);
 }
 
 .notes__body {
@@ -227,7 +227,7 @@
 }
 
 .notes__placeholder a {
-  color: var(--accent-side);
+  color: var(--color-accent);
 }
 
 .notes__image {
@@ -235,13 +235,77 @@
   max-width: calc(100% - 3rem);
   max-height: calc(100% - 2rem);
   margin: 1rem auto;
-  border-radius: 0.6rem;
+  border-radius: var(--radius-60);
   object-fit: contain;
 }
 
-.notes__pdf {
-  width: 100%;
+/* A file that is not Markdown, as text. */
+.notes__raw {
+  box-sizing: border-box;
   height: 100%;
-  border: none;
-  background: #fff;
+  margin: 0;
+  padding: 0.4rem 1.6rem 1.2rem;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  line-height: 1.55;
+  tab-size: 4;
+  white-space: pre;
+  outline: none;
+}
+
+/* The tasks of Projetos that link the open note. */
+.notes__tasks {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.1rem 1.6rem 0.5rem;
+}
+
+.notes__tasks-label {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
+}
+
+.notes__task {
+  max-width: 100%;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  padding: 0.18rem 0.65rem;
+  border: 1px solid var(--tint-18);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.notes__task:hover,
+.notes__task--picked {
+  border-color: var(--color-accent);
+  background: var(--tint-8);
+}
+
+.notes__task--done {
+  color: var(--ink-muted);
+  text-decoration: line-through;
+}
+
+.notes__task kbd,
+.notes__tasks-key {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  padding: 0.02em 0.4em;
+  border-radius: 0.3em;
+  border: 1px solid var(--tint-22);
+  color: var(--ink-muted);
 }

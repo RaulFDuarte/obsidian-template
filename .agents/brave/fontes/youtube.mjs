@@ -75,13 +75,13 @@ export function criarYoutube(ctx) {
     buscar: async () => ({ videos: await buscarSeguidos(canais(), resolvidos), dispensados: seguidos.atual().dispensados ?? [] }),
   });
   async function lerSeguidos() {
-    if (!canais().length) return [];
+    if (!canais().length) return { videos: [], atualizando: false };
     const atuais = JSON.stringify(canais());
     if (atuais !== canaisVistos) { canaisVistos = atuais; await seguidos.atualizar(); }
     let r = seguidos.ler();
     if (r.atualizando && !r.valor.videos.length) { await seguidos.atualizar(); r = seguidos.ler(); }
     const fora = new Set(r.valor.dispensados ?? []);
-    return r.valor.videos.filter((v) => !fora.has(v.id));
+    return { videos: r.valor.videos.filter((v) => !fora.has(v.id)), atualizando: r.atualizando };
   }
 
   async function remover({ videoId }) {
@@ -97,22 +97,26 @@ export function criarYoutube(ctx) {
     return { ok: true };
   }
 
-  async function atualizar() {
+  // O "U" da página: leitura nova da lista e dos canais, mas sem segurar a resposta. Ler as 1000+ da
+  // playlist leva uns 15 s; a ação só dispara e a página segue mostrando o cache (como no F5), perguntando
+  // em `dados()` (`atualizando`) quando a lista nova chegou. Uma falha aparece em `erro`.
+  function atualizar() {
     const velha = ctx.desatualizada();
     if (velha) return { ok: false, avisos: [velha] };
-    await lista.atualizar();
-    const { erro } = lista.ler();
-    return { ok: !erro, avisos: erro ? [erro] : [] };
+    void lista.atualizar();
+    if (canais().length) void seguidos.atualizar();
+    return { ok: true, avisos: [] };
   }
 
   return {
     id: "youtube",
     async dados() {
-      const extra = { seguidos: await lerSeguidos() };
+      const s = await lerSeguidos();
+      const extra = { seguidos: s.videos };
       const velha = ctx.desatualizada();
       if (velha) return { videos: lista.atual().videos, atualizando: false, erro: velha, ...extra };
       const { valor, atualizando, erro } = lista.ler();
-      return { videos: valor.videos, atualizando, erro, ...extra };
+      return { videos: valor.videos, atualizando: atualizando || s.atualizando, erro, ...extra };
     },
     acoes: {
       remover: acao((c) => (typeof c.videoId === "string" && /^[\w-]{6,20}$/.test(c.videoId) ? { videoId: c.videoId } : null), remover),

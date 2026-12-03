@@ -3,3 +3,4 @@
 __pycache__/
 .obsidian/plugins/obsidian-git/obsidian_askpass.sh
 node_modules/
+.agents/flow.secrets.json

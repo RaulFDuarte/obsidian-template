@@ -31,10 +31,10 @@
   position: relative;
   display: flex;
   align-items: center;
-  border-radius: 0.75rem;
+  border-radius: var(--radius-75);
   background: var(--surface);
   border: 1px solid transparent;
-  transition: background-color 150ms ease, border-color 150ms ease;
+  transition: background-color var(--dur-150) var(--ease), border-color var(--dur-150) var(--ease);
 }
 
 .watch-later__video--selected {
@@ -56,7 +56,7 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-  border-radius: 0.75rem;
+  border-radius: var(--radius-75);
 }
 
 .watch-later__open:focus-visible,
@@ -70,7 +70,7 @@
   flex: none;
   width: 6rem;
   aspect-ratio: 16 / 9;
-  border-radius: 0.45rem;
+  border-radius: var(--radius-45);
   overflow: hidden;
   background: var(--bg);
 }
@@ -87,8 +87,8 @@
   right: 0.25rem;
   bottom: 0.25rem;
   padding: 0.05rem 0.3rem;
-  border-radius: 0.25rem;
-  background: rgb(18 20 31 / 85%);
+  border-radius: var(--radius-25);
+  background: var(--bg-85);
   font-family: var(--font-mono);
   font-size: 0.6rem;
   color: var(--ink);
@@ -132,13 +132,13 @@
   letter-spacing: 0.05em;
   text-transform: uppercase;
   padding: 0.3rem 0.6rem;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--ink-muted);
   background: var(--surface-solid);
   color: var(--ink-muted);
   cursor: pointer;
   opacity: 0;
-  transition: opacity 150ms ease, background-color 150ms ease, color 150ms ease;
+  transition: opacity var(--dur-150) var(--ease), background-color var(--dur-150) var(--ease), color var(--dur-150) var(--ease);
 }
 
 .watch-later--active .watch-later__video--selected .watch-later__remove,
@@ -158,7 +158,7 @@
   gap: 0.5rem;
   margin-top: 0.75rem;
   padding: 0.4rem 0.8rem;
-  border-radius: 0.6rem;
+  border-radius: var(--radius-60);
   border: 1px solid var(--ink-muted);
   background: transparent;
   color: var(--ink);
@@ -176,7 +176,7 @@
   font-size: 0.75rem;
   padding: 0.05rem 0.4rem;
   border: 1px solid var(--ink-muted);
-  border-radius: 0.3rem;
+  border-radius: var(--radius-30);
 }
 
 .watch-later__warning {
@@ -191,14 +191,20 @@
   font-size: 0.7rem;
   padding: 0 0.35rem;
   border: 1px solid var(--ink-muted);
-  border-radius: 0.3rem;
+  border-radius: var(--radius-30);
 }
 
 /* Newest video of a followed channel: a border of its own, so it never reads as Watch Later. */
 .watch-later__video--followed {
-  border-color: var(--accent-follow);
+  border-color: var(--color-followed);
 }
 
 .watch-later__followed {
-  color: var(--accent-follow);
+  color: var(--color-followed);
+}
+
+/* U is reading YouTube in the background: said in the heading, which never changes height. */
+.watch-later__updating {
+  color: var(--ink-muted);
+  white-space: nowrap;
 }

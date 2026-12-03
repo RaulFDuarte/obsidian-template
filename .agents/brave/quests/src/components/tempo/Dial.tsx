@@ -89,6 +89,9 @@ export function DialFace({ state, blocks = [], size = 216, onInput, muted = fals
   const [hh, mm] = time.split(':');
   const focusHour = !relative && state.focus === 'hour';
   const label = relative ? relativeLabel(state) : undefined;
+  /** Click on the hour or the minute of the readout selects it (the pointer must not start a drag). */
+  const selectable = (hand: 'hour' | 'minute') =>
+    onInput ? { onPointerDown: (event: { stopPropagation: () => void }) => event.stopPropagation(), onClick: () => onInput({ type: 'select', hand }) } : {};
 
   return (
     <svg
@@ -138,7 +141,18 @@ export function DialFace({ state, blocks = [], size = 216, onInput, muted = fals
           })
         : Array.from({ length: 12 }, (_, i) => {
             const [x, y] = point(FACE - 21, i * 30);
-            return <text key={i} className="dial__number" x={r2(x)} y={r2(y)}>{i === 0 ? 12 : i}</text>;
+            return (
+              <text
+                key={i}
+                className={`dial__number${onInput ? ' dial__number--pick' : ''}`}
+                x={r2(x)}
+                y={r2(y)}
+                onPointerDown={onInput ? (event) => event.stopPropagation() : undefined}
+                onClick={onInput ? () => onInput({ type: 'pick', number: i === 0 ? 12 : i }) : undefined}
+              >
+                {i === 0 ? 12 : i}
+              </text>
+            );
           })}
 
       {relative && laps(state) > 0 && <path className="dial__sweep dial__sweep--lap" d={arcPath(FACE - 2, 0, 360)} />}
@@ -166,9 +180,9 @@ export function DialFace({ state, blocks = [], size = 216, onInput, muted = fals
         ) : (
           <>
             <text className="dial__big" y={-1}>
-              <tspan className={focusHour ? 'dial__part--focus' : undefined}>{hh}</tspan>
+              <tspan {...selectable('hour')} className={`${focusHour ? 'dial__part--focus' : ''}${onInput ? ' dial__part--pick' : ''}`}>{hh}</tspan>
               <tspan>:</tspan>
-              <tspan className={!focusHour ? 'dial__part--focus' : undefined}>{mm}</tspan>
+              <tspan {...selectable('minute')} className={`${!focusHour ? 'dial__part--focus' : ''}${onInput ? ' dial__part--pick' : ''}`}>{mm}</tspan>
             </text>
             <text className="dial__small" y={13}>{isAfternoon(state) ? 'TARDE' : 'MANHÃ'}</text>
           </>

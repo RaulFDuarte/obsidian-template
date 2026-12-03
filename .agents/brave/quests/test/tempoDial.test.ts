@@ -187,10 +187,13 @@ describe('dial: relative (adiar)', () => {
 
 describe('dial: absolute (hora)', () => {
   const start = (time = '14:00') => initDial({ mode: 'absolute', time });
+  /** The minute selected (→ from the hour the dial opens on). */
+  const min = (time = '14:00') => run(start(time), right);
 
-  it('starts with the minute highlighted, reading the time', () => {
+  it('starts with the hour highlighted, reading the time; → goes to the minute', () => {
     const state = start('14:30');
-    assert.equal(state.focus, 'minute');
+    assert.equal(state.focus, 'hour');
+    assert.equal(run(state, right).focus, 'minute');
     assert.equal(dialTime(state), '14:30');
     assert.equal(isAfternoon(state), true);
     assert.equal(minuteAngle(state), 180);
@@ -204,19 +207,34 @@ describe('dial: absolute (hora)', () => {
     assert.equal(hourAngle(start('09:45')), 292.5);
   });
 
-  it('→ on the minute: +5, carrying into the hour', () => {
-    assert.equal(dialTime(run(start('14:55'), right)), '15:00');
-    assert.equal(dialTime(run(start('14:00'), left)), '13:55');
-    assert.equal(dialTime(run(start('14:07'), right)), '14:10');
+  const up = key('ArrowUp');
+  const down = key('ArrowDown');
+
+  it('↑/↓ on the minute: ±5, carrying into the hour', () => {
+    assert.equal(dialTime(run(min('14:55'), up)), '15:00');
+    assert.equal(dialTime(run(min('14:00'), down)), '13:55');
+    assert.equal(dialTime(run(min('14:07'), up)), '14:10');
+    assert.equal(dialTime(run(min('14:07'), key('ArrowUp', { shift: true }))), '14:08');
   });
 
-  it('↑/↓ swap the highlight; → on the hour is +1 h and keeps the minutes', () => {
-    let state = run(start('14:20'), key('ArrowUp'));
+  it('←/→ select the hour and the minute and turn nothing', () => {
+    let state = run(start('14:20'), left);
     assert.equal(state.focus, 'hour');
-    state = run(state, right, right);
-    assert.equal(dialTime(state), '16:20');
-    state = run(state, key('ArrowDown'));
+    assert.equal(dialTime(state), '14:20');
+    assert.equal(state.touched, false);
+    state = run(state, left);
+    assert.equal(state.focus, 'hour');
+    state = run(state, right);
     assert.equal(state.focus, 'minute');
+    assert.equal(dialTime(state), '14:20');
+  });
+
+  it('↑/↓ on the hour is ±1 h and keeps the minutes', () => {
+    let state = run(start('14:20'), left, up, up);
+    assert.equal(dialTime(state), '16:20');
+    state = run(state, down);
+    assert.equal(dialTime(state), '15:20');
+    assert.equal(state.focus, 'hour');
   });
 
   it('Tab swaps manhã and tarde', () => {
@@ -228,9 +246,74 @@ describe('dial: absolute (hora)', () => {
   });
 
   it('wraps around midnight both ways', () => {
-    assert.equal(dialTime(run(start('23:55'), right)), '00:00');
-    assert.equal(dialTime(run(start('00:00'), left)), '23:55');
-    assert.equal(dialTime(run(start('23:10'), key('ArrowUp'), right)), '00:10');
+    assert.equal(dialTime(run(min('23:55'), up)), '00:00');
+    assert.equal(dialTime(run(min('00:00'), down)), '23:55');
+    assert.equal(dialTime(run(start('23:10'), up)), '00:10');
+  });
+
+  it('digits set the minute: 05, 45, and a first digit of 6+ finishes it', () => {
+    assert.equal(dialTime(run(min('14:10'), key('0'), key('5'))), '14:05');
+    let state = run(min('14:10'), key('4'));
+    assert.equal(dialTime(state), '14:04');
+    assert.equal(state.typed, '4');
+    state = run(state, key('5'));
+    assert.equal(dialTime(state), '14:45');
+    assert.equal(state.typed, '');
+    state = run(min('14:10'), key('7'));
+    assert.equal(dialTime(state), '14:07');
+    assert.equal(state.typed, '');
+    // A second digit that would pass 59 starts over.
+    assert.equal(dialTime(run(min('14:10'), key('5'), key('9'))), '14:59');
+    assert.equal(dialTime(run(min('14:10'), key('6'), key('2'))), '14:02');
+  });
+
+  it('digits set the hour: one digit keeps the half of the day, 13..23 are exact', () => {
+    let state = run(start('14:30'), left, key('9'));
+    assert.equal(dialTime(state), '21:30'); // 9 in the afternoon
+    assert.equal(state.focus, 'minute'); // a first digit of 3+ finishes the hour
+    state = run(start('08:30'), left, key('1'));
+    assert.equal(dialTime(state), '01:30');
+    assert.equal(state.focus, 'hour');
+    state = run(state, key('4'));
+    assert.equal(dialTime(state), '14:30');
+    assert.equal(state.focus, 'minute');
+    assert.equal(dialTime(run(start('08:30'), left, key('0'), key('9'))), '09:30');
+    assert.equal(dialTime(run(start('08:30'), left, key('1'), key('2'))), '00:30'); // 12 on the face, morning
+    assert.equal(dialTime(run(start('15:30'), left, key('1'), key('2'))), '12:30');
+    assert.equal(dialTime(run(start('08:30'), left, key('2'), key('5'))), '05:30'); // 25 starts over as 5
+  });
+
+  it('hour then minute by typing only: 1 4 3 0', () => {
+    assert.equal(dialTime(run(start('08:00'), left, key('1'), key('4'), key('3'), key('0'))), '14:30');
+  });
+
+  it('moving the selection or turning drops half-typed digits', () => {
+    const state = run(min('14:10'), key('4'), left, key('1'));
+    assert.equal(dialTime(state), '13:04');
+    assert.equal(run(min('14:10'), key('4'), up).typed, '');
+    assert.equal(run(min('14:10'), key('4'), { type: 'wheel', steps: 1 }).typed, '');
+  });
+
+  it('digits are not the relative dial’s keys', () => {
+    assert.equal(reduceDial(initDial({ mode: 'relative', from: '12:00' }), key('3')).handled, false);
+  });
+
+  it('clicking the readout selects the hand', () => {
+    const state = run(start('14:10'), { type: 'select', hand: 'hour' });
+    assert.equal(state.focus, 'hour');
+    assert.equal(dialTime(state), '14:10');
+    assert.equal(reduceDial(initDial({ mode: 'relative', from: '12:00' }), { type: 'select', hand: 'hour' }).handled, false);
+  });
+
+  it('clicking a number on the face sets the selected hand to it', () => {
+    assert.equal(dialTime(run(start('14:10'), { type: 'pick', number: 3 })), '15:10'); // the hour is selected
+    assert.equal(dialTime(run(min('14:10'), { type: 'pick', number: 3 })), '14:15');
+    assert.equal(dialTime(run(min('14:10'), { type: 'pick', number: 12 })), '14:00');
+    const hour = run(start('14:10'), { type: 'select', hand: 'hour' });
+    assert.equal(dialTime(run(hour, { type: 'pick', number: 9 })), '21:10');
+    assert.equal(dialTime(run(hour, { type: 'pick', number: 12 })), '12:10');
+    assert.equal(dialTime(run(start('08:10'), { type: 'select', hand: 'hour' }, { type: 'pick', number: 12 })), '00:10');
+    assert.equal(reduceDial(start('14:10'), { type: 'pick', number: 13 }).handled, false);
   });
 
   it('wheel: left half turns the hour, right half the minute, and moves the highlight', () => {
@@ -244,9 +327,9 @@ describe('dial: absolute (hora)', () => {
     assert.equal(dialTime(state), '16:02');
   });
 
-  it('holding → accelerates the minute', () => {
-    let state = run(start('08:00'), right);
-    for (let i = 0; i < 12; i++) state = run(state, key('ArrowRight', { repeat: true }));
+  it('holding ↑ accelerates the minute', () => {
+    let state = run(min('08:00'), up);
+    for (let i = 0; i < 12; i++) state = run(state, key('ArrowUp', { repeat: true }));
     // 10 steps of 5 (08:50), then 3 of 15 (09:05 → 09:15 → 09:30, snapped to 15).
     assert.equal(dialTime(state), '09:30');
   });
@@ -296,8 +379,9 @@ describe('dial: absolute (hora)', () => {
   });
 
   it('legend names the highlighted hand', () => {
-    assert.deepEqual(dialLegend(start()).at(0), [['←', '→'], 'minuto']);
-    assert.deepEqual(dialLegend(run(start(), key('ArrowUp'))).at(0), [['←', '→'], 'hora']);
+    assert.deepEqual(dialLegend(min()).at(1), [['↑', '↓'], 'minuto']);
+    assert.deepEqual(dialLegend(start()).at(1), [['↑', '↓'], 'hora']);
+    assert.deepEqual(dialLegend(start()).at(2), [['0-9'], 'digitar']);
     assert.deepEqual(dialLegend(start(), 'voltar').at(-1), [['Esc'], 'voltar']);
   });
 });

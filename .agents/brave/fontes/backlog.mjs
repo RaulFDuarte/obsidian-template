@@ -6,6 +6,8 @@ import { acao } from "./base.mjs";
 const ESTADOS_VIVOS = new Set(["aberto", "fechado"]);
 export const PRIORIDADE_PADRAO = 1500;
 const DATA = /^\d{4}-\d{2}-\d{2}$/;
+// Revisar: um dia, ou um dia e hora ("2026-12-05 14:30").
+const REVISAR = /^\d{4}-\d{2}-\d{2}( ([01]\d|2[0-3]):[0-5]\d)?$/;
 
 const inteiro = (texto, padrao) => {
   const n = Number.parseInt(texto, 10);
@@ -43,7 +45,7 @@ export function itemDaNota(n, tocado, mtime) {
     titulo: n.arquivo,
     categoria: campo(n, "categoria") || null,
     motivo: campo(n, "motivo") || null,
-    revisar: DATA.test(campo(n, "revisar")) ? campo(n, "revisar") : null,
+    revisar: REVISAR.test(campo(n, "revisar")) ? campo(n, "revisar") : null,
     adiamentos: Math.max(0, inteiro(campo(n, "adiamentos"), 0)),
     prioridade: inteiro(campo(n, "prioridade"), PRIORIDADE_PADRAO),
     notas: notasDoGrupo(n),
@@ -55,13 +57,16 @@ const comId = (c) => (typeof c.id === "string" && /^[\w-]{1,40}$/.test(c.id) ? {
 
 /**
  * O foco não é uma seção que se desliga: o badge, o popup e toda nova aba dependem dele.
- * ctx: `foco()` (público ou null), `encerrar()`, `irAoGrupo(id)`.
+ * ctx: `foco()` (público ou null), `retorno()` (para onde a nova aba volta depois de encerrar, ou null),
+ * `consumirRetorno()`, `encerrar()`, `irAoGrupo(id)`.
  */
 export function criarFoco(ctx) {
   return {
     id: "foco",
-    dados: () => ({ foco: ctx.foco() }),
+    dados: () => ({ foco: ctx.foco(), retorno: ctx.retorno() }),
     acoes: {
+      // A nova aba que já voltou para onde o foco começou avisa, para a próxima não voltar também.
+      retornoLido: acao(() => ({}), () => { ctx.consumirRetorno(); return { ok: true }; }),
       encerrar: acao(() => ({}), () => ctx.encerrar()),
       irAoGrupo: acao(comId, ({ id }) => ctx.irAoGrupo(id)),
     },

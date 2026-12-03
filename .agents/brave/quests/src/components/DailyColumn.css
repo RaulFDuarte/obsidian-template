@@ -24,14 +24,14 @@
 
 .daily__read {
   overflow: hidden;
-  border-radius: 0.6rem;
+  border-radius: var(--radius-60);
   background: var(--surface);
   border: 1px solid transparent;
 }
 
 .daily__read--expanded {
-  border-color: color-mix(in srgb, var(--accent-follow) 45%, transparent);
-  background: color-mix(in srgb, var(--accent-follow) 8%, var(--surface));
+  border-color: color-mix(in srgb, var(--color-followed) 45%, transparent);
+  background: color-mix(in srgb, var(--color-followed) 8%, var(--surface));
 }
 
 .daily__read--selected {
@@ -51,7 +51,7 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-  border-radius: 0.6rem;
+  border-radius: var(--radius-60);
 }
 
 .daily__label {
@@ -59,7 +59,7 @@
   font-size: 0.6rem;
   letter-spacing: 0.15em;
   text-transform: uppercase;
-  color: var(--accent-side);
+  color: var(--color-accent);
 }
 
 .daily__title {
@@ -96,22 +96,34 @@
   overflow-y: auto;
   padding-right: 0.3rem;
   scrollbar-width: thin;
-  scrollbar-color: rgb(255 255 255 / 18%) transparent;
+  scrollbar-color: var(--tint-18) transparent;
 }
 
-/* Image on top, the full width of the card, then the text. */
+/* The whole image on top, never cropped: a box that limits its height and width, the image centered in it
+   (object-fit: contain), then the text. */
+.daily__figure {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  max-width: 100%;
+  max-height: 8rem;
+  margin-bottom: 0.2rem;
+  border-radius: var(--radius-40);
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  overflow: hidden;
+}
+
+.daily--active .daily__figure {
+  max-height: 15rem;
+}
+
 .daily__image {
   display: block;
-  width: calc(100% + 1.6rem);
-  margin: -0.6rem -0.8rem 0.35rem;
-  max-height: 8rem;
-  object-fit: cover;
-  border-radius: 0.6rem 0.6rem 0 0;
-  background: var(--surface);
-}
-
-.daily--active .daily__image {
-  max-height: 15rem;
+  max-width: 100%;
+  max-height: inherit;
+  width: auto;
+  height: auto;
+  object-fit: contain;
 }
 
 .daily__detail {
@@ -127,7 +139,7 @@
   margin: -0.2rem 0.8rem 0.6rem;
   padding: 0.2rem 0.55rem;
   border: 1px solid color-mix(in srgb, var(--ink-muted) 60%, transparent);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-50);
   background: transparent;
   color: var(--ink);
   font: inherit;
@@ -144,5 +156,5 @@
   font-size: 0.65rem;
   padding: 0 0.3rem;
   border: 1px solid var(--ink-muted);
-  border-radius: 0.3rem;
+  border-radius: var(--radius-30);
 }

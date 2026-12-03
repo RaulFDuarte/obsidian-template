@@ -3,7 +3,7 @@ import type { Legend } from '../sections.ts';
 import './Sheet.css';
 
 interface SheetProps {
-  /** Small caps line over the title ("NOVA MISSÃO", "ALMOÇO"). */
+  /** Small caps line over the title ("NOVA TAREFA", "ALMOÇO"). */
   label: string;
   title?: ReactNode;
   /** The sheet's keys, shown at its foot (it owns the keyboard while open). */

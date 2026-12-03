@@ -236,9 +236,9 @@ describe('reduceDayStrip: level 2 (hora)', () => {
   it('the dial takes the keys; Enter saves day, position and time', () => {
     const outcome = run(
       onFriday, c,
-      key('ArrowDown'), key('ArrowUp'), key('ArrowRight'), // slot 2, dial at 15:00
-      key('ArrowRight'), key('ArrowRight'), // 15:10
-      key('ArrowUp'), key('ArrowLeft'), // hour highlighted, 14:10
+      key('ArrowDown'), key('ArrowUp'), key('ArrowRight'), // slot 2, dial at 15:00 (hour selected)
+      key('ArrowRight'), key('ArrowUp'), key('ArrowUp'), // minute selected, 15:10
+      key('ArrowLeft'), key('ArrowDown'), // hour selected, 14:10
       key('Enter'),
     );
     assert.deepEqual(outcome.done, {
@@ -247,14 +247,14 @@ describe('reduceDayStrip: level 2 (hora)', () => {
     });
   });
 
-  it('↑/↓ in the dial swap hour and minute instead of moving the slot', () => {
-    const { state } = run(onFriday, c, key('ArrowDown'), key('ArrowRight'), key('ArrowUp'));
+  it('←/→ in the dial select hour and minute, ↑/↓ turn it instead of moving the slot', () => {
+    const { state } = run(onFriday, c, key('ArrowDown'), key('ArrowRight'), key('ArrowLeft'));
     assert.equal(state.level, 2);
     assert.equal(state.dial?.focus, 'hour');
   });
 
   it('Esc drops the time turned there and goes back to level 1', () => {
-    let outcome = run(onFriday, ctx({ items: friday, time: '10:00' }), key('ArrowDown'), key('ArrowRight'), key('ArrowRight'), key('Escape'));
+    let outcome = run(onFriday, ctx({ items: friday, time: '10:00' }), key('ArrowDown'), key('ArrowRight'), key('ArrowUp'), key('Escape'));
     assert.equal(outcome.state.level, 1);
     assert.equal(outcome.state.dial, undefined);
     outcome = run(outcome.state, ctx({ items: friday, time: '10:00' }), key('Enter'));
@@ -286,6 +286,6 @@ describe('dayStripLegend', () => {
     assert.deepEqual(dayStripLegend(state)[0], [['↑', '↓'], 'ordem']);
     state = run(state, c, key('ArrowRight')).state;
     assert.deepEqual(dayStripLegend(state).at(-1), [['Esc'], 'voltar']);
-    assert.deepEqual(dayStripLegend(state)[0], [['←', '→'], 'minuto']);
+    assert.deepEqual(dayStripLegend(state)[1], [['↑', '↓'], 'hora']);
   });
 });

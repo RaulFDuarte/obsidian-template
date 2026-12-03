@@ -6,17 +6,23 @@
  * Two faces of one component:
  * - 'relative' (adiar): a 60 min ring with only the minute hand. Every lap is +1 h.
  *   The center reads "+45 min → 13:15". Enter without turning = +30 min.
- * - 'absolute' (hora): a 12 h clock with both hands. Tab swaps manhã/tarde, ↑/↓ moves
- *   the highlight between hour and minute, ←/→ turns the highlighted hand. The wheel on
- *   the left half turns the hour, on the right half the minute.
- * In both: drag in a circle, wheel = 5 min (fine = 1 min), ←/→ accelerate while held
- * (5 → 15 → 30 min per step; Shift = 1 min), and the day's blocks as arcs on the rim.
+ * - 'absolute' (hora): a 12 h clock with both hands (the hour selected at first, → goes to the minute). Tab swaps manhã/tarde, ←/→ select the
+ *   hour or the minute, ↑/↓ raise/lower the selected one (hour: 1 h; minute: 5 min, held
+ *   5 → 15 → 30, Shift = 1 min) and digits set it (hour: 9 or 14 or 09; two digits, or a
+ *   first digit of 3+, finish it and move on to the minute; minute: 05 or 45, a first digit
+ *   of 6+ finishes it). Clicking a number on the face sets the selected hand to it;
+ *   clicking the hour or minute in the readout selects it. The wheel on the left half
+ *   turns the hour, on the right half the minute.
+ * - 'relative': ←/→ accelerate while held (5 → 15 → 30 min per step; Shift = 1 min).
+ * In both: drag in a circle, wheel = 5 min (fine = 1 min), and the day's blocks as arcs on the rim.
  *
  * API
  * - `initDial({ mode: 'absolute', time })` or `initDial({ mode: 'relative', from, maxOffset? })`.
  * - `reduceDial(state, input)` → `{ state, handled, done? }`, `done` = 'commit' | 'cancel'.
  *   Inputs: `{ type: 'key', key, shift?, repeat? }` (KeyboardEvent.key names),
  *   `{ type: 'wheel', steps, side?, fine? }` (steps > 0 turns forward),
+ *   `{ type: 'select', hand }` (click on the readout), `{ type: 'pick', number }` (click on a
+ *   face number, 1..12: the selected hand goes to it, hour or number × 5 minutes),
  *   `{ type: 'drag-start', angle, radius? }`, `{ type: 'drag-move', angle, fine? }`, `{ type: 'drag-end' }`
  *   (angle in degrees, 0 at 12 o'clock, clockwise; radius 0..1 from the center).
  * - Reading: `dialTime(state)` ("HH:mm" shown/committed), `committedOffset(state)` (relative),
@@ -38,6 +44,8 @@ export interface DialState {
   maxOffset: number;
   /** absolute only: which hand the keyboard turns. */
   focus: DialHand;
+  /** absolute only: digits typed so far for the selected hand ("1" waiting for "4"). */
+  typed: string;
   /** Turned at least once (relative: Enter without turning means +30 min). */
   touched: boolean;
   /** How many auto-repeated arrow presses in a row, for the acceleration. */
@@ -48,6 +56,8 @@ export interface DialState {
 export type DialInput =
   | { type: 'key'; key: string; shift?: boolean; repeat?: boolean }
   | { type: 'wheel'; steps: number; side?: 'left' | 'right'; fine?: boolean }
+  | { type: 'select'; hand: DialHand }
+  | { type: 'pick'; number: number }
   | { type: 'drag-start'; angle: number; radius?: number }
   | { type: 'drag-move'; angle: number; fine?: boolean }
   | { type: 'drag-end' };
@@ -87,7 +97,7 @@ export function initDial(
   options: { mode: 'absolute'; time: Hhmm } | { mode: 'relative'; from: Hhmm; maxOffset?: number },
 ): DialState {
   if (options.mode === 'absolute') {
-    return { mode: 'absolute', value: toMinutes(options.time), offset: 0, maxOffset: 0, focus: 'minute', touched: false, repeats: 0 };
+    return { mode: 'absolute', value: toMinutes(options.time), offset: 0, maxOffset: 0, focus: 'hour', typed: '', touched: false, repeats: 0 };
   }
   const base = toMinutes(options.from);
   return {
@@ -96,6 +106,7 @@ export function initDial(
     offset: 0,
     maxOffset: Math.max(0, options.maxOffset ?? DAY - 1 - base),
     focus: 'minute',
+    typed: '',
     touched: false,
     repeats: 0,
   };
@@ -131,7 +142,7 @@ export function angleDelta(from: number, to: number): number {
 /** Moves the hand by `minutes` (relative: the offset; absolute: the time). */
 function turn(state: DialState, next: number): DialState {
   if (state.mode === 'relative') return { ...state, offset: clamp(next, 0, state.maxOffset), touched: true };
-  return { ...state, value: wrapDay(next), touched: true };
+  return { ...state, value: wrapDay(next), typed: '', touched: true };
 }
 
 const current = (state: DialState) => (state.mode === 'relative' ? state.offset : state.value);
@@ -146,14 +157,19 @@ export function reduceDial(state: DialState, input: DialInput): DialResult {
       case 'ArrowRight':
       case 'ArrowLeft': {
         const dir = input.key === 'ArrowRight' ? 1 : -1;
-        if (state.mode === 'absolute' && state.focus === 'hour') return ok(turn(base, state.value + dir * 60));
+        // Absolute: ← selects the hour and → the minute, nothing turns.
+        if (state.mode === 'absolute') return ok({ ...base, focus: dir < 0 ? 'hour' : 'minute', typed: '' });
         const step = input.shift ? 1 : accelStep(repeats);
         return ok(turn(base, stepTo(current(state), step, dir)));
       }
       case 'ArrowUp':
-      case 'ArrowDown':
+      case 'ArrowDown': {
         if (state.mode === 'relative') return { state, handled: false };
-        return ok({ ...base, focus: state.focus === 'hour' ? 'minute' : 'hour' });
+        const dir = input.key === 'ArrowUp' ? 1 : -1;
+        const cleared = { ...base, typed: '' };
+        if (state.focus === 'hour') return ok(turn(cleared, state.value + dir * 60));
+        return ok(turn(cleared, stepTo(state.value, input.shift ? 1 : accelStep(repeats), dir)));
+      }
       case 'Tab':
         if (state.mode === 'relative') return { state, handled: false };
         return ok(turn(base, state.value + (state.value < 720 ? 720 : -720)));
@@ -162,8 +178,20 @@ export function reduceDial(state: DialState, input: DialInput): DialResult {
       case 'Escape':
         return { state, handled: true, done: 'cancel' };
       default:
+        if (state.mode === 'absolute' && /^\d$/.test(input.key)) return ok(typeDigit(state, Number(input.key)));
         return { state, handled: false };
     }
+  }
+
+  if (input.type === 'select') {
+    return state.mode === 'absolute' ? ok({ ...state, focus: input.hand, typed: '' }) : { state, handled: false };
+  }
+
+  if (input.type === 'pick') {
+    if (state.mode !== 'absolute' || !Number.isInteger(input.number) || input.number < 1 || input.number > 12) return { state, handled: false };
+    const base = { ...state, typed: '' };
+    if (state.focus === 'hour') return ok(turn(base, Math.floor(state.value / 720) * 720 + (input.number % 12) * 60 + (state.value % 60)));
+    return ok(turn(base, Math.floor(state.value / 60) * 60 + (input.number % 12) * 5));
   }
 
   if (input.type === 'wheel') {
@@ -206,6 +234,26 @@ export function reduceDial(state: DialState, input: DialInput): DialResult {
   if (!state.drag) return { state, handled: false };
   const { drag: _drag, ...rest } = state;
   return ok(rest);
+}
+
+/** A digit for the selected hand of the absolute face (see the header for the rules). */
+function typeDigit(state: DialState, digit: number): DialState {
+  const hour = Math.floor(state.value / 60);
+  const minute = state.value % 60;
+  const half = state.value >= 720 ? 12 : 0;
+  const first = state.typed === '' ? String(digit) : state.typed + String(digit);
+  const typed = Number(first) > (state.focus === 'hour' ? 23 : 59) ? String(digit) : first;
+  const number = Number(typed);
+  if (state.focus === 'hour') {
+    // One digit keeps the half of the day; two digits 13..23 are exact, 0..12 keep it too.
+    const next = typed.length === 1 || number <= 12 ? (number % 12) + half : number;
+    const done = typed.length === 2 || number >= 3;
+    const moved = turn(state, next * 60 + minute);
+    return done ? { ...moved, focus: 'minute', typed: '' } : { ...moved, typed };
+  }
+  const moved = turn(state, hour * 60 + number);
+  const done = typed.length === 2 || number >= 6;
+  return { ...moved, typed: done ? '' : typed };
 }
 
 function applyDrag(state: DialState, fine: boolean): DialState {
@@ -309,8 +357,9 @@ export function dialLegend(state: DialState, escape = 'cancelar'): DialLegend {
     ];
   }
   return [
-    [['←', '→'], state.focus === 'hour' ? 'hora' : 'minuto'],
-    [['↑', '↓'], 'hora/minuto'],
+    [['←', '→'], 'hora/minuto'],
+    [['↑', '↓'], state.focus === 'hour' ? 'hora' : 'minuto'],
+    [['0-9'], 'digitar'],
     [['Tab'], 'manhã/tarde'],
     [['Enter'], 'gravar'],
     [['Esc'], escape],

@@ -1,9 +1,12 @@
 /**
- * Do dia: the day's reads. The service fetches every source once a day
- * (fontes/dodia.mjs); this tab shows the fixed ones and one rotating source
- * at random (dailyReads.ts). One read is expanded and the others collapsed;
- * each new tab expands the next of the visible ones, so they take turns
- * without being asked. C opens the comments (Hacker News).
+ * Do dia: the day's reads. The service fetches every source that is on once
+ * a day (fontes/dodia.mjs); this tab shows the fixed ones and `rotation` of
+ * the rotating ones, drawn at random (dailyReads.ts). One read is expanded
+ * and the others collapsed; each new tab expands the next of the visible
+ * ones, and while nobody is looking at the column the expanded one changes by
+ * itself every ROTATE_MS (it waits while the column has the focus, by mouse
+ * or keyboard, so a summary is never taken from under the reader). C opens
+ * the comments (Hacker News).
  */
 
 import { useCallback, useEffect, useState } from 'react';
@@ -13,6 +16,9 @@ import { takeDailyTurn } from './storage.ts';
 import { DailyColumn } from './components/DailyColumn.tsx';
 import type { HomeCommand, Legend, SectionModel } from './sections.ts';
 
+/** The expanded read changes by itself this often (20 s: long enough to read a summary). */
+export const ROTATE_MS = 20_000;
+
 const LEGEND: Legend = [
   [['↑', '↓'], 'escolher'],
   [['Enter'], 'abrir'],
@@ -20,13 +26,23 @@ const LEGEND: Legend = [
 ];
 const LEGEND_WITH_COMMENTS: Legend = [...LEGEND.slice(0, 2), [['C'], 'comentários'], ...LEGEND.slice(2)];
 
-export function useDaily(enabled: boolean) {
+interface DailyOptions {
+  enabled: boolean;
+  /** How many rotating reads show at once (config `dailyRotation`). */
+  rotation: number;
+  /** Changes when the list of sources does (on, off, deleted): the reads are fetched again. */
+  sourcesKey: string;
+}
+
+export function useDaily({ enabled, rotation, sourcesKey }: DailyOptions) {
   const [reads, setReads] = useState<DailyRead[] | undefined | 'loading'>('loading');
   const [errors, setErrors] = useState<string[]>([]);
   const [turn] = useState(() => (isInsideExtension() ? takeDailyTurn() : 0));
   /** Which rotating source this tab shows, drawn once per new tab. */
   const [random] = useState(() => Math.random());
   const [selected, setSelected] = useState<number>();
+  /** The column has the focus (the layout tells, through `setFocus`): the automatic rotation waits. */
+  const [focused, setFocused] = useState(false);
 
   const load = useCallback(() => {
     void fetchDaily().then((result) => {
@@ -36,12 +52,21 @@ export function useDaily(enabled: boolean) {
   }, []);
   useEffect(() => {
     if (enabled) load();
-  }, [enabled, load]);
+  }, [enabled, load, sourcesKey]);
 
-  const list = pickDailyReads(Array.isArray(reads) ? reads : [], random);
+  const list = pickDailyReads(Array.isArray(reads) ? reads : [], random, rotation);
   /** This tab's turn picks the expanded one until the user moves. */
   const index = list.length === 0 ? 0 : Math.min(selected ?? turn % list.length, list.length - 1);
   const read = list[index];
+
+  // The next read every ROTATE_MS. While the column has the focus there is no timer at all, so the count
+  // starts over when the reader lets go: they always get a full 20 s.
+  const count = list.length;
+  useEffect(() => {
+    if (!enabled || focused || count < 2) return;
+    const timer = window.setInterval(() => setSelected((current) => ((current ?? turn % count) + 1) % count), ROTATE_MS);
+    return () => window.clearInterval(timer);
+  }, [enabled, focused, count, turn]);
 
   const go = (url: string | undefined) => {
     if (!url) return false;
@@ -89,6 +114,7 @@ export function useDaily(enabled: boolean) {
     ),
     command,
     legend: read?.commentsUrl ? LEGEND_WITH_COMMENTS : LEGEND,
+    setFocus: setFocused,
   };
   return model;
 }

@@ -30,6 +30,14 @@ export function withActiveVariant(block: Block, variantId: string): Block {
   return { ...block, activeVariantId: variantId };
 }
 
+/** The variant after the active one, wrapping around (V on a block). Undefined when
+ * there is no choice (a single variant). */
+export function nextVariantId(block: Block): string | undefined {
+  if (block.variants.length < 2) return undefined;
+  const at = block.variants.indexOf(getActiveVariant(block));
+  return block.variants[(at + 1) % block.variants.length]!.id;
+}
+
 /**
  * "Qual variante?" by keyboard: ↑/↓ move (wrapping), 1-9 pick that one at
  * once, Enter picks the highlighted one, Esc cancels. `count` variants.

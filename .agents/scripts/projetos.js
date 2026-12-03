@@ -1,5 +1,5 @@
 // Leitura determinística do Projetos para o plugin flow-inbox (sem IA):
-// arquivar concluídas no Histórico espelhando as categorias, contar atrasadas e dias cheios.
+// arquivar concluídas no Arquivo espelhando as categorias, contar atrasadas e dias cheios.
 // CommonJS puro, sem dependências: o plugin carrega por caminho absoluto e os testes com `node --test`.
 'use strict';
 
@@ -128,7 +128,7 @@ function mesclar(lista, no) {
 	for (const f of no.filhos) mesclar(igual.filhos, f);
 }
 
-// Ordem de cada título no Projetos, para criar as seções do Histórico na mesma ordem.
+// Ordem de cada título no Projetos, para criar as seções do Arquivo na mesma ordem.
 function ordemDosTitulos(raiz) {
 	const ordem = new Map();
 	let i = 0;
@@ -180,7 +180,7 @@ const ultimoCorpo = (s) => (s.secoes.length ? ultimoCorpo(s.secoes.at(-1)) : s.c
 const semFimVazio = (t) => t.replace(/\s+$/, '');
 
 /**
- * Move as tarefas concluídas (`[x]` sem nada aberto abaixo) do Projetos para o Histórico,
+ * Move as tarefas concluídas (`[x]` sem nada aberto abaixo) do Projetos para o Arquivo,
  * criando lá as mesmas categorias e, como bullets simples, os épicos abertos que as contêm.
  * Pula as que apontam para notas vivas do Brave (o serviço recriaria a tarefa).
  * @returns {{ projetos: string, historico: string, tarefas: number }}
@@ -271,8 +271,8 @@ function diasCheios(projetos, hoje, { workdays = DIAS.slice(1, 6), dias = 5, lim
 	return uteis.filter((u) => (conta.get(u) ?? 0) > limite).map((u) => ({ dia: u, tarefas: conta.get(u) }));
 }
 
-// --- Missões (nova aba do Brave, .agents/brave/fontes) -----------------------
-// Tarefas abertas sem data viram missões; as datadas de hoje (ou atrasadas) vão para a coluna Hoje.
+// --- Tarefas (nova aba do Brave, .agents/brave/fontes) -----------------------
+// Tarefas abertas sem data viram tarefas; as datadas de hoje (ou atrasadas) vão para a coluna Hoje.
 const RE_BRAVE = /\[\[(?:Prática\/Tarefas\/Brave|Arquivo\/Brave)\//;
 const RE_GRUPO = /\[\[Prática\/Tarefas\/Brave\/([^|\]]+?)(?:\.md)?(?:\|[^\]]*)?\]\]/;
 const RE_ID = /🆔\s*([\w-]+)/u;
@@ -333,8 +333,8 @@ const temAbertaAbaixo = (n) => n.filhos.some((f) => aberta(status(f)) || temAber
 const datas = (linha) => ({ agendada: linha.match(RE_DATA('⏳'))?.[1] ?? null, prazo: linha.match(RE_DATA('📅'))?.[1] ?? null });
 
 /**
- * Missões e agenda: `semData` são as tarefas abertas sem ⏳/📅 (nem em ancestral), sem tarefa aberta
- * abaixo (o épico não é missão, as folhas são) e que não são grupo do Brave (esses vêm das notas).
+ * Tarefas e agenda: `semData` são as tarefas abertas sem ⏳/📅 (nem em ancestral), sem tarefa aberta
+ * abaixo (o épico não é tarefa, as folhas são) e que não são grupo do Brave (esses vêm das notas).
  * `datadas` são as abertas com ⏳ ou 📅 na própria linha; `grupo` é o nome da nota do Brave, se for uma.
  */
 function missoes(projetos) {

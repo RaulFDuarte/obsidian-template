@@ -8,7 +8,12 @@ import { PopupRoot } from './components/FocusPopup.tsx';
 import '@fontsource/space-grotesk/latin-500.css';
 import '@fontsource/space-grotesk/latin-700.css';
 import '@fontsource/ibm-plex-mono/latin-500.css';
+import './theme/tokens.css';
 import './index.css';
+import { applyTheme, cachedTheme } from './theme/theme.ts';
+
+// The last theme used, before the first paint: the config (and any change to it) arrives later.
+applyTheme(cachedTheme());
 
 const rootElement = document.getElementById('root');
 if (rootElement === null) {

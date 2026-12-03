@@ -15,7 +15,7 @@ This workspace is the user's personal Obsidian vault. You act as a productivity 
 | Painel | `Prática/Painel.md` | Dashboard: dataviewjs calendar over Projetos (month/week/day, drag to reschedule, right-click a day to create a task or date an undated one, keyboard shortcuts). | Never edit, except the queries themselves when the user asks. |
 | Lembretes | `Prática/Lembretes.md` | Long-lived reminders, goals, 1:1 topics, ideas that last days or months. Free format. Not tracked by the dashboard. | Read; append only with user confirmation. |
 
-Histórico: `Recursos/Histórico.md` keeps the finished tasks, under the same headings as Projetos (open epics that held them appear as plain bullets). Only the `🗄️ Arquivar concluídas` button on Projetos (plugin `flow-inbox`, logic in `.agents/scripts/projetos.js`) moves tasks there; the Painel calendar still shows them. Never archive by hand.
+Arquivo: `Recursos/Arquivo.md` keeps the finished tasks, under the same headings as Projetos (open epics that held them appear as plain bullets). Only the `🗄️ Arquivar concluídas` button on Projetos (plugin `flow-inbox`, logic in `.agents/scripts/projetos.js`) moves tasks there; the Painel calendar still shows them. Never archive by hand.
 
 Detailed notes: when a task carries a lot of content (more than ~5 lines of context, open discussion, decisions, research), it becomes its own note at `Prática/Tarefas/<Nome descritivo>.md` (plain markdown, no Tasks dates). The task in Projetos links to it with `[[Nome descritivo]]`. Only the linking task counts for the dashboard.
 

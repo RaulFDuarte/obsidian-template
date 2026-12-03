@@ -149,6 +149,15 @@ async function irPara(alvo, nova) {
   if (nova != null) await chrome.tabs.remove(nova);
 }
 
+// Nova aba (Ctrl+T, "+"): o navegador dá o teclado à barra de endereço, não à página. Trocar a aba, ainda
+// em branco, pela página da extensão (a mesma que o override já servia) leva o teclado à página, onde o
+// Quests tem a própria barra de endereço. A URL da extensão fica visível na barra do navegador.
+const NOVA_ABA = /^(chrome|brave):\/\/newtab\/?$/;
+chrome.tabs.onCreated.addListener((nova) => {
+  if (nova.incognito || !NOVA_ABA.test(nova.pendingUrl || nova.url || "")) return;
+  chrome.tabs.update(nova.id, { url: chrome.runtime.getURL("quests/index.html") }).catch(() => {});
+});
+
 // Link aberto de fora (ex.: Obsidian): vai até a aba em vez de duplicar. Sem aba aberta, o serviço
 // procura a URL nos grupos fechados.
 chrome.tabs.onCreated.addListener(async (nova) => {
@@ -183,13 +192,13 @@ async function focarGrupo({ groupId }) {
   return { ok: true };
 }
 
-// Quests > abrir uma missão: a aba de onde ela foi aberta (a nova aba, já em modo D) vira a primeira do
-// grupo, como a página da missão. `grupo`: {id} (aberto), {titulo, esperar} (fechado, o serviço acabou de
+// Quests > abrir uma tarefa: a aba de onde ela foi aberta (a nova aba, já em modo D) vira a primeira do
+// grupo, como a página da tarefa. `grupo`: {id} (aberto), {titulo, esperar} (fechado, o serviço acabou de
 // abri-lo pelo botão do Brave) ou {titulo, cor} (não existe: nasce desta aba). Entra no grupo antes de
-// navegar: até virar a página da missão, a nova aba não é gerenciada e o ciclo não a vê pela metade.
+// navegar: até virar a página da tarefa, a nova aba não é gerenciada e o ciclo não a vê pela metade.
 async function adotar({ tabId, url, grupo }) {
   const aba = await chrome.tabs.get(tabId).catch(() => null);
-  if (!aba) return { ok: false, motivo: "a aba da missão fechou" };
+  if (!aba) return { ok: false, motivo: "a aba da tarefa fechou" };
   let gid = grupo.id ?? null;
   for (let i = 0; gid == null && grupo.esperar && i < 40; i++) {
     gid = (await chrome.tabGroups.query({ title: grupo.titulo }))[0]?.id ?? null;
@@ -201,7 +210,7 @@ async function adotar({ tabId, url, grupo }) {
     gid = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId: aba.windowId } });
     await chrome.tabGroups.update(gid, { title: grupo.titulo, ...(grupo.cor ? { color: grupo.cor } : {}) });
   } else {
-    // Grupo fechado com a página da missão dentro: ela volta junto, e esta aba toma o lugar dela.
+    // Grupo fechado com a página da tarefa dentro: ela volta junto, e esta aba toma o lugar dela.
     const velhas = (await chrome.tabs.query({ groupId: gid })).filter((t) => t.id !== tabId && (t.url === url || t.pendingUrl === url));
     if (velhas.length) await chrome.tabs.remove(velhas.map((t) => t.id));
     await chrome.tabs.group({ tabIds: [tabId], groupId: gid });
@@ -215,18 +224,24 @@ async function adotar({ tabId, url, grupo }) {
   return { ok: true, groupId: gid };
 }
 
-// Quests > encerrar: a página da missão sai do grupo e volta a ser uma nova aba comum, para o grupo fechar
+// Quests > encerrar: a página da tarefa sai do grupo e volta a ser uma nova aba comum, para o grupo fechar
 // sem ela. Se ela é a única aba, sair desfaz o grupo: só com `desfazer` (o serviço sabe se a nota guarda algo);
-// sem, nada muda ("sozinha") e o grupo fecha com ela dentro.
+// sem, o grupo fecha com ela dentro ("sozinha"), e uma nova aba comum já fica no lugar dela.
 async function soltarMissao({ groupId, url, desfazer }) {
   const membros = await chrome.tabs.query({ groupId }).catch(() => []);
   const missao = membros.filter((t) => t.url === url || t.pendingUrl === url);
   const outras = membros.length - missao.length;
   if (!missao.length) return { ok: true, resultado: "sem-aba" };
-  if (!outras && !desfazer) return { ok: true, resultado: "sozinha" };
+  if (!outras && !desfazer) {
+    // O grupo vai fechar com a página da tarefa dentro (a nota guarda algo, então ele fica salvo). Fechar a única
+    // aba da janela leva o navegador a cair numa aba qualquer: uma nova aba comum já fica no lugar, logo depois do grupo.
+    const [ultima] = missao;
+    const nova = await chrome.tabs.create({ windowId: ultima.windowId, index: ultima.index + 1, active: true });
+    if (nova.groupId !== SEM_GRUPO) await chrome.tabs.ungroup(nova.id);
+    return { ok: true, resultado: "sozinha" };
+  }
   for (const t of missao) {
-    await chrome.tabs.update(t.id, { url: "chrome://newtab/" })
-      .catch(() => chrome.tabs.update(t.id, { url: chrome.runtime.getURL("quests/index.html") }));
+    await chrome.tabs.update(t.id, { url: chrome.runtime.getURL("quests/index.html") });
   }
   await chrome.tabs.ungroup(missao.map((t) => t.id));
   return { ok: true, resultado: outras ? "solta" : "desfeito" };

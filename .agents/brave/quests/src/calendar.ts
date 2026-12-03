@@ -21,7 +21,7 @@ export type CalendarView = 'dia' | 'semana' | 'mes';
 export const VIEWS: readonly CalendarView[] = ['dia', 'semana', 'mes'];
 export const VIEW_NAMES: Record<CalendarView, string> = { dia: 'dia', semana: 'semana', mes: 'mês' };
 
-/** Shift+←/→ on the HOJE title: the next view, wrapping around. */
+/** Ctrl+←/→ on the HOJE title: the next view, wrapping around. */
 export const cycleView = (view: CalendarView, step: 1 | -1): CalendarView => VIEWS[(VIEWS.indexOf(view) + step + VIEWS.length) % VIEWS.length]!;
 
 /** The locale's first day of the week (0 = domingo), as the Calendar plugin's "locale" option does. */
@@ -82,6 +82,24 @@ export function shiftMonth(date: IsoDate, months: number): IsoDate {
   const m = (index % 12) + 1;
   const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
   return isoDate(y, m, Math.min(day, last));
+}
+
+/** Ctrl+←/→ on the items: the selected day one scale over (a day, a week or a month, by the view). */
+export function shiftPeriod(date: IsoDate, view: CalendarView, step: 1 | -1): IsoDate {
+  if (view === 'dia') return addDays(date, step);
+  if (view === 'semana') return addDays(date, 7 * step);
+  return shiftMonth(date, step);
+}
+
+/**
+ * What Q types in the creator when a day other than today is selected: "21/12 " (the year
+ * only when it isn't this one, so the parser can't read it as the next occurrence).
+ */
+export function creatorDateText(date: IsoDate, today: IsoDate): string {
+  if (date <= today) return '';
+  const [year, month, day] = splitDate(date);
+  const base = `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}`;
+  return `${year === splitDate(today)[0] ? base : `${base}/${year}`} `;
 }
 
 // --- items ---------------------------------------------------------------------
@@ -161,6 +179,33 @@ export function orderTasks(tasks: readonly CalendarItem[], order: readonly strin
     .map(({ task }) => task);
 }
 
+/**
+ * A day's list with its tasks in the manual order: the tasks keep the slots they already
+ * hold (the routine blocks stay put) and fill them in the order of `order`; the ones it
+ * doesn't name follow, as they were. `taskId` is undefined for a row that isn't a task.
+ */
+export function orderTaskSlots<T>(rows: readonly T[], taskId: (row: T) => string | undefined, order: readonly string[]): T[] {
+  if (order.length === 0) return [...rows];
+  const rank = new Map(order.map((id, index) => [id, index]));
+  const slots = rows.flatMap((row, at) => (taskId(row) === undefined ? [] : [at]));
+  const tasks = slots
+    .map((at, index) => ({ row: rows[at]!, index, rank: rank.get(taskId(rows[at]!)!) ?? Infinity }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index);
+  const out = [...rows];
+  slots.forEach((at, index) => (out[at] = tasks[index]!.row));
+  return out;
+}
+
+/** Shift+↑/↓: `id` swapped with its neighbour in the day's task ids; undefined at the edge. */
+export function reorderTask(ids: readonly string[], id: string, step: -1 | 1): string[] | undefined {
+  const at = ids.indexOf(id);
+  const to = at + step;
+  if (at < 0 || to < 0 || to >= ids.length) return undefined;
+  const next = [...ids];
+  [next[at], next[to]] = [next[to]!, next[at]!];
+  return next;
+}
+
 /** Routine blocks fall in among the ordered tasks by time (an untimed task takes the time of the one before it). */
 export function mergeBlocks(tasks: readonly CalendarItem[], blocks: readonly RoutineSlot[]): CalendarItem[] {
   const pending = [...blocks].sort((a, b) => a.time.localeCompare(b.time));
@@ -198,7 +243,7 @@ export function dayItems(date: IsoDate, input: DayInput, withBlocks = true): Cal
   return withBlocks ? mergeBlocks(tasks, input.blocks) : tasks;
 }
 
-// --- the ghost (Shift+→ on a Missões card) -----------------------------------------
+// --- the ghost (Shift+→ on a Tarefas card) -----------------------------------------
 
 /** A mission being taken into the calendar: nothing is written before Enter. */
 export interface Ghost {

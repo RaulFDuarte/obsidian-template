@@ -20,6 +20,8 @@ import type { BacklogItem } from './backlog.ts';
 import type { Video } from './watchLater.ts';
 import type { Block, Quest, QuestStatus } from './types.ts';
 import type { CalendarMission } from './calendar.ts';
+import type { Background, ThemeSetting } from './theme/theme.ts';
+import { isPresetId, DEFAULT_THEME } from './theme/theme.ts';
 
 /** Same port as the service's WebSocket (servico.mjs, FLOW_BRAVE_PORTA). */
 export const SERVICE_URL = 'http://127.0.0.1:47291';
@@ -160,7 +162,7 @@ export const completeAgendaItem = (id: string) => postAction('agenda', { acao: '
 
 /** One of the day's reads (fontes/dodia.mjs): a built-in source or an extra feed. */
 export interface DailyRead {
-  /** The source's key: a built-in id ("wikipedia") or the feed's URL. Same as in `Config.dailyFixed`. */
+  /** The source's key: a built-in id ("wikipedia") or the feed's URL. Same as `DailyEntry.id`. */
   source: string;
   /** The built-in id, or "feed". */
   kind: string;
@@ -174,7 +176,7 @@ export interface DailyRead {
   url?: string;
   /** Hacker News: the discussion page. */
   commentsUrl?: string;
-  /** Shown on every new tab; the others take turns (one at random per new tab). */
+  /** Shown on every new tab; the others take turns (`Config.dailyRotation` of them per new tab). */
   fixed: boolean;
 }
 
@@ -224,6 +226,18 @@ export interface City {
   lon: number;
 }
 
+/** Off (not fetched), fixed (on every new tab) or rotating (takes turns). */
+export type DailyState = 'off' | 'fixed' | 'rotating';
+
+/** One source of Do dia in the config's single list: a built-in one (`id` only) or an extra feed (`id` is its URL). */
+export interface DailyEntry {
+  id: string;
+  state: DailyState;
+  /** Extra feeds only. */
+  name?: string;
+  url?: string;
+}
+
 export interface Config {
   /** Every known section once, in display order; inactive ones are not fetched. */
   sections: Section[];
@@ -235,15 +249,40 @@ export interface Config {
   legacyApps: { name: string; url: string }[];
   /** YouTube channels whose newest video shows up in the watch-later column. */
   channels: { url: string }[];
-  /** Extra feeds (RSS/Atom) for the daily reads, besides the built-in sources. */
-  feeds: { name: string; url: string }[];
-  /** Daily reads shown on every new tab (built-in ids or feed URLs, up to 9); the rest take turns. */
-  dailyFixed: string[];
+  /** The daily reads, built-in sources and extra feeds in one list (a built-in one can be deleted; "restore" brings them back). Up to 9 fixed. */
+  daily: DailyEntry[];
+  /** How many of the rotating reads show at once (1 to 5). */
+  dailyRotation: number;
   /** Hoje's week as an hour grid (A) instead of a list per day (B, the default). */
   weekGrid: boolean;
   /** First day of the week (0 = domingo), from the vault's `weekStart`; null = the browser's locale. Read only. */
   firstDay: number | null;
+  /** The look of the page: a preset and a few overrides (config.tema). */
+  theme: ThemeSetting;
 }
+
+type WireBackground = { tipo: 'degrade'; de: string; para: string } | { tipo: 'imagem'; url: string };
+interface WireTheme {
+  preset: string;
+  acento?: string;
+  fundo?: WireBackground;
+  desfoque?: number;
+}
+const themeFromWire = (wire?: WireTheme): ThemeSetting =>
+  wire && isPresetId(wire.preset)
+    ? {
+        preset: wire.preset,
+        ...(wire.acento ? { accent: wire.acento } : {}),
+        ...(wire.fundo ? { background: (wire.fundo.tipo === 'degrade' ? { kind: 'gradient', from: wire.fundo.de, to: wire.fundo.para } : { kind: 'image', url: wire.fundo.url }) satisfies Background } : {}),
+        ...(wire.desfoque !== undefined ? { blur: wire.desfoque } : {}),
+      }
+    : DEFAULT_THEME;
+const themeToWire = (theme: ThemeSetting): WireTheme => ({
+  preset: theme.preset,
+  ...(theme.accent ? { acento: theme.accent } : {}),
+  ...(theme.background ? { fundo: theme.background.kind === 'gradient' ? { tipo: 'degrade', de: theme.background.from, para: theme.background.to } : { tipo: 'imagem', url: theme.background.url } } : {}),
+  ...(theme.blur !== undefined ? { desfoque: theme.blur } : {}),
+});
 
 interface WireCity {
   nome: string;
@@ -253,16 +292,21 @@ interface WireCity {
 }
 const cityFromWire = (city: WireCity): City => ({ name: city.nome, region: city.regiao, lat: city.lat, lon: city.lon });
 
+type WireDailyState = 'desligada' | 'fixa' | 'rodizio';
+const DAILY_STATE_FROM_WIRE: Record<WireDailyState, DailyState> = { desligada: 'off', fixa: 'fixed', rodizio: 'rotating' };
+const DAILY_STATE_TO_WIRE: Record<DailyState, WireDailyState> = { off: 'desligada', fixed: 'fixa', rotating: 'rodizio' };
+
 interface WireConfig {
   secoes: { id: SectionId; ativa: boolean; largura: number }[];
   favoritosNoTopo: number;
   cidade: WireCity | null;
   apps?: { nome: string; url: string }[];
   canais: { url: string }[];
-  feeds: { nome: string; url: string }[];
-  leiturasFixas: string[];
+  leituras: ({ id: string; estado: WireDailyState } | { nome: string; url: string; estado: WireDailyState })[];
+  leiturasEmRodizio: number;
   semanaGrade: boolean;
   inicioSemana?: number | null;
+  tema?: WireTheme;
 }
 
 /** The page's config (flow.config.json, key `brave`), or undefined when the service can't be reached. */
@@ -275,10 +319,15 @@ export async function fetchConfig(): Promise<Config | undefined> {
       city: body.cidade && cityFromWire(body.cidade),
       legacyApps: (body.apps ?? []).map((app) => ({ name: app.nome, url: app.url })),
       channels: body.canais.map((channel) => ({ url: channel.url })),
-      feeds: body.feeds.map((feed) => ({ name: feed.nome, url: feed.url })),
-      dailyFixed: body.leiturasFixas,
+      daily: body.leituras.map((entry): DailyEntry =>
+        'url' in entry
+          ? { id: entry.url, name: entry.nome, url: entry.url, state: DAILY_STATE_FROM_WIRE[entry.estado] }
+          : { id: entry.id, state: DAILY_STATE_FROM_WIRE[entry.estado] }
+      ),
+      dailyRotation: body.leiturasEmRodizio,
       weekGrid: body.semanaGrade === true,
       firstDay: body.inicioSemana ?? null,
+      theme: themeFromWire(body.tema),
     }
   );
 }
@@ -290,11 +339,57 @@ export async function saveConfig(config: Config): Promise<ActionResult> {
     cidade: config.city && { nome: config.city.name, regiao: config.city.region, lat: config.city.lat, lon: config.city.lon },
     ...(config.legacyApps.length ? { apps: config.legacyApps.map((app) => ({ nome: app.name, url: app.url })) } : {}),
     canais: config.channels.map((channel) => ({ url: channel.url })),
-    feeds: config.feeds.map((feed) => ({ nome: feed.name, url: feed.url })),
-    leiturasFixas: config.dailyFixed,
+    leituras: config.daily.map((entry) => ({
+      ...(entry.url !== undefined ? { nome: entry.name ?? entry.url, url: entry.url } : { id: entry.id }),
+      estado: DAILY_STATE_TO_WIRE[entry.state],
+    })),
+    leiturasEmRodizio: config.dailyRotation,
     semanaGrade: config.weekGrid,
+    tema: themeToWire(config.theme),
   });
 }
+
+/** Git sync state of the vault (service sincronia.mjs). The token itself never comes back: only whether there is one. */
+export interface SyncStatus {
+  hasToken: boolean;
+  user: string;
+  /** https address of the vault's origin (what the phone app clones); null when it has none. */
+  repo: string | null;
+  lastSync: string | null;
+  error: string | null;
+  syncing: boolean;
+}
+
+interface WireSync {
+  token: boolean;
+  usuario: string;
+  repo: string | null;
+  ultimoSync: string | null;
+  erro: string | null;
+  sincronizando: boolean;
+}
+
+export async function fetchSync(): Promise<SyncStatus | undefined> {
+  const body = await get<WireSync>('/sincronia');
+  return body && { hasToken: body.token, user: body.usuario, repo: body.repo, lastSync: body.ultimoSync, error: body.erro, syncing: body.sincronizando };
+}
+
+async function syncPost(body: Record<string, unknown>): Promise<{ ok: boolean; reason?: string; svg?: string }> {
+  try {
+    const response = await fetch(`${SERVICE_URL}/sincronia`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const result = (await response.json()) as { ok: boolean; motivo?: string; svg?: string };
+    return { ok: result.ok, reason: result.motivo, svg: result.svg };
+  } catch {
+    return { ok: false, reason: 'Serviço flow-brave fora do ar.' };
+  }
+}
+
+/** Saves the git user and token (an empty token keeps the saved one). */
+export const saveSyncCredentials = (user: string, token: string) => syncPost({ acao: 'salvar', usuario: user, token });
+export const removeSyncToken = () => syncPost({ acao: 'remover' });
+export const syncNow = () => syncPost({ acao: 'agora' });
+/** The QR Code (SVG) with {repo, usuario, token} for the phone app, generated by the service. Only on request. */
+export const fetchSyncQr = () => syncPost({ acao: 'qr' });
 
 /** Today's forecast where the user is (Open-Meteo, through the service, cached for an hour). */
 export interface Forecast {
@@ -488,9 +583,37 @@ async function currentTabId(): Promise<number | undefined> {
  * becomes the first tab of the mission's group (the group is born from it
  * when there is none: an undated task, a group deleted in Brave). The
  * extension then reloads this tab as the mission page. */
-export async function openItem(id: string): Promise<ActionResult> {
+export async function openItem(id: string, origin?: FocusOrigin): Promise<ActionResult> {
   const tab = await currentTabId();
-  return postAction('missoes', { acao: 'abrir', id, ...(tab !== undefined ? { aba: tab } : {}) });
+  return postAction('missoes', {
+    acao: 'abrir',
+    id,
+    ...(tab !== undefined ? { aba: tab } : {}),
+    ...(origin ? { origem: { tipo: 'projetos', missao: origin.mission } } : {}),
+  });
+}
+
+/** Where a focus started, so ending it can go back there. Only Projetos for now: `mission` is the task's id there. */
+export interface FocusOrigin {
+  kind: 'projects';
+  mission: string | null;
+}
+
+/** Where the new tab goes right after a focus that started in `origin` ended (null = nowhere). */
+export async function fetchFocusReturn(): Promise<{ origin: FocusOrigin; title: string } | null> {
+  const body = await get<{ retorno: { origem: { tipo: 'projetos'; missao: string | null }; titulo: string } | null }>('/secao/foco');
+  const back = body?.retorno;
+  return back ? { origin: { kind: 'projects', mission: back.origem.missao }, title: back.titulo } : null;
+}
+
+/** This tab went back already: the next new tab must not. */
+export const ackFocusReturn = () => postAction('foco', { acao: 'retornoLido' });
+
+/** Postpones the focused item to `reviewOn` (a day the user chose) and ends the focus. */
+export async function postponeAndEndFocus(id: string, reviewOn: string, postponeCount: number): Promise<ActionResult> {
+  const postponed = await postponeItem(id, reviewOn, postponeCount);
+  if (!postponed.ok) return postponed;
+  return endFocus();
 }
 
 /** A group deleted in Brave was done: its task is checked off and the note archived. */

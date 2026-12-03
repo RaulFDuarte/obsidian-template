@@ -1,12 +1,13 @@
 /**
  * Rules of the Projetos screen, in plain TS (no DOM): which rows the detail
- * shows, where Shift+↑↓ and Shift+←→ send a mission, how a date reads, and the
- * day's list the day strip shows. The data is the `projetos` source's tree
+ * shows, where Shift+↑↓ and Shift+←→ send a mission (among its siblings, a level
+ * in or out), where M sends it, how projects (areas) are ordered, marked and
+ * finished, how a date reads, and the day's list the day strip shows. The data is the `projetos` source's tree
  * (vaultApi.ts), with no knowledge of where a mission is stored.
  */
 
 import type { Area, Mission, MissionChild, Projects } from './vaultApi.ts';
-import type { DayItem } from './components/tempo/index.ts';
+import type { AreaOption, DayItem } from './components/tempo/index.ts';
 
 export const isMission = (child: MissionChild): child is Mission => child.kind === 'mission';
 
@@ -85,11 +86,72 @@ export function reorderTarget(rows: readonly Row[], id: string, direction: -1 | 
   return direction < 0 ? { before: neighbour.mission.id } : { after: neighbour.mission.id };
 }
 
-/** The area next to this one (Shift+←/→ moves a mission there), or undefined at the ends. */
-export function adjacentArea(projects: Projects, areaId: string, direction: -1 | 1): Area | undefined {
-  const index = projects.areas.findIndex((area) => area.id === areaId);
-  return index < 0 ? undefined : projects.areas[index + direction];
+/**
+ * Shift+→: the mission becomes the last subtask of the visible sibling right
+ * above it (an epic closed or open). Undefined for the first of its list.
+ */
+export function indentTarget(rows: readonly Row[], id: string): { epic: string } | undefined {
+  const row = rows.find((candidate) => candidate.mission.id === id);
+  if (!row) return undefined;
+  const siblings = rows.filter((candidate) => candidate.depth === row.depth && candidate.parent?.id === row.parent?.id);
+  const above = siblings[siblings.indexOf(row) - 1];
+  return above ? { epic: above.mission.id } : undefined;
 }
+
+/** Shift+←: the mission goes up a level, right after the mission that held it. Undefined at the top. */
+export function outdentTarget(rows: readonly Row[], id: string): { after: string } | undefined {
+  const parent = rows.find((candidate) => candidate.mission.id === id)?.parent;
+  return parent ? { after: parent.id } : undefined;
+}
+
+/** The epics of an area at any depth: missions with missions below them. */
+const epicsOf = (children: MissionChild[]): Mission[] =>
+  children.filter(isMission).flatMap((mission) => (mission.children.some(isMission) ? [mission, ...epicsOf(mission.children)] : []));
+
+/**
+ * Where M can send a mission: every area and every epic, except the mission
+ * itself and what is inside it. Epics carry their area's name in `area`, as the
+ * creator's area search does, so one list serves both.
+ */
+export function moveTargets(projects: Projects, id: string): AreaOption[] {
+  const inside = new Set<string>();
+  const collect = (mission: Mission) => {
+    inside.add(mission.id);
+    mission.children.filter(isMission).forEach(collect);
+  };
+  const own = findMission(projects, id)?.mission;
+  if (own) collect(own);
+  return projects.areas.flatMap((area) => [
+    { id: area.id, label: areaLabel(area) },
+    ...epicsOf(area.missions)
+      .filter((epic) => !inside.has(epic.id))
+      .map((epic) => ({ id: epic.id, label: epic.title, area: areaLabel(area) })),
+  ]);
+}
+
+/** An area's name; the loose tasks before the first heading are "Sem Categoria". */
+export const areaLabel = (area: Area) => area.name || 'Sem Categoria';
+
+/** A project (area) whose tasks are all done: it turns green and Del sends it to the Arquivo. */
+export const isProjectDone = (area: Area) => area.counts.done > 0 && area.counts.open === 0;
+
+/** Shift+↑↓ in the list of projects: before the previous or after the next one. Undefined at either end. */
+export function areaReorderTarget(areas: readonly Area[], id: string, direction: -1 | 1): { before: string } | { after: string } | undefined {
+  const at = areas.findIndex((area) => area.id === id);
+  const neighbour = at < 0 ? undefined : areas[at + direction];
+  if (!neighbour) return undefined;
+  return direction < 0 ? { before: neighbour.id } : { after: neighbour.id };
+}
+
+/** Space or Ctrl+click on a project: the marks with this one flipped. */
+export function toggleMark(marks: ReadonlySet<string>, id: string): Set<string> {
+  const next = new Set(marks);
+  if (!next.delete(id)) next.add(id);
+  return next;
+}
+
+/** The marked projects that still exist, in the list's order (what G groups). */
+export const markedAreas = (areas: readonly Area[], marks: ReadonlySet<string>): Area[] => areas.filter((area) => marks.has(area.id));
 
 /** Where Q creates a mission from the selected row: inside an epic, next to the row's own epic, or in the area. */
 export function createTarget(area: Area, row: Row | undefined): { area: string } | { epic: string; title: string } {

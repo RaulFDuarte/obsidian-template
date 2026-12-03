@@ -1,0 +1,65 @@
+.snackbar {
+  position: fixed;
+  left: 50%;
+  bottom: 5.5rem;
+  z-index: 40;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  max-width: min(36rem, calc(100vw - 3rem));
+  padding: 0.6rem 0.7rem 0.6rem 1.1rem;
+  overflow: hidden;
+  border-radius: var(--radius-80);
+  border: 1px solid var(--tint-14);
+  background: var(--surface-solid);
+  box-shadow: var(--shadow-toast);
+  font-size: 0.88rem;
+  color: var(--ink);
+  animation: snackbar-in var(--dur-160) var(--ease);
+}
+
+.snackbar__text {
+  min-width: 0;
+}
+
+.snackbar__button {
+  flex: none;
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--accent-45);
+  border-radius: var(--radius-50);
+  background: var(--accent-14);
+  color: var(--color-accent);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.snackbar__button:hover {
+  background: var(--accent-26);
+}
+
+/* The time left, draining along the bottom edge. */
+.snackbar__bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: 100%;
+  background: var(--color-accent);
+  transform-origin: left;
+  animation: snackbar-drain linear forwards;
+}
+
+@keyframes snackbar-drain {
+  to {
+    transform: scaleX(0);
+  }
+}
+
+/* Entrances move but never fade (see overlay-in): a stalled animation must leave it fully visible. */
+@keyframes snackbar-in {
+  from {
+    transform: translate(-50%, 0.5rem);
+  }
+}

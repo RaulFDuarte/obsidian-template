@@ -18,12 +18,14 @@
   min-height: 0;
   width: 100%;
   overflow: auto;
-  padding: 2rem var(--pad) 1rem;
+  /* The bottom padding and scroll-padding keep the last card clear of the legend. */
+  padding: 2rem var(--pad) 3rem;
+  scroll-padding-bottom: 3rem;
   display: flex;
   gap: var(--gap);
   align-items: flex-start;
   scrollbar-width: thin;
-  scrollbar-color: rgb(255 255 255 / 14%) transparent;
+  scrollbar-color: var(--tint-14) transparent;
 }
 
 .mosaic__cell {
@@ -42,14 +44,14 @@
   margin-right: auto;
 }
 
-/* The selectable headings (HOJE, MISSÕES) with the keyboard on them. */
+/* The selectable headings (HOJE, TAREFAS) with the keyboard on them. */
 .mosaic__cell--titled > * > .section-label,
 .mosaic__cell--titled .calendar__header,
 .one-thing__expanded--titled .calendar__header,
 .one-thing__expanded--titled > * > .section-label {
   outline: 2px solid var(--selection);
   outline-offset: 4px;
-  border-radius: 0.3rem;
+  border-radius: var(--radius-30);
   color: var(--ink);
 }
 
@@ -71,17 +73,18 @@
   z-index: 10;
   top: -0.75rem;
   width: max(calc(100% + 1.5rem), 26rem);
-  max-height: calc(100vh - 9.5rem);
+  max-height: calc(100vh - 11rem);
   overflow-y: auto;
-  padding: 0.75rem;
-  border-radius: 1rem;
+  padding: 0.75rem 0.75rem 1.5rem;
+  scroll-padding-bottom: 1.5rem;
+  border-radius: var(--radius-100);
   background: var(--surface-solid);
-  border: 1px solid rgb(255 255 255 / 8%);
-  box-shadow: 0 1.5rem 4rem rgb(0 0 0 / 55%);
+  border: 1px solid var(--tint-8);
+  box-shadow: var(--shadow-float);
   isolation: isolate;
-  animation: expand-in 160ms ease-out;
+  animation: expand-in var(--dur-160) var(--ease);
   scrollbar-width: thin;
-  scrollbar-color: rgb(255 255 255 / 14%) transparent;
+  scrollbar-color: var(--tint-14) transparent;
 }
 
 /* Do dia: expand up to 66% of the viewport width so focused cards fit without scrolling. */
@@ -146,7 +149,7 @@
   gap: 0.3rem;
   padding: 0.7rem 0.9rem;
   border: 1px solid transparent;
-  border-radius: 0.75rem;
+  border-radius: var(--radius-75);
   background: var(--surface);
   color: inherit;
   font: inherit;
@@ -168,7 +171,7 @@
   font-size: 0.6rem;
   letter-spacing: 0.15em;
   text-transform: uppercase;
-  color: var(--accent-side);
+  color: var(--color-accent);
 }
 
 .summary__title {
@@ -203,11 +206,11 @@
   max-height: calc(100vh - 9.5rem);
   overflow-y: auto;
   padding: 0.9rem 0.75rem;
-  border-radius: 1rem;
+  border-radius: var(--radius-100);
   background: var(--surface-solid);
-  border: 1px solid color-mix(in srgb, var(--accent-main) 55%, transparent);
-  box-shadow: 0 1.5rem 4rem rgb(0 0 0 / 55%);
-  animation: rise-in 160ms ease-out;
+  border: 1px solid color-mix(in srgb, var(--color-priority) 55%, transparent);
+  box-shadow: var(--shadow-float);
+  animation: rise-in var(--dur-160) var(--ease);
 }
 
 /* Hoje's week or month in D mode: wider than its slot, centered on the page. */
@@ -246,8 +249,8 @@
   position: fixed;
   inset: 0;
   z-index: 5;
-  background: rgb(8 6 28 / 35%);
-  backdrop-filter: blur(6px);
+  background: var(--scrim-35);
+  backdrop-filter: blur(var(--blur-sm));
 }
 
 .home__footer {
@@ -299,5 +302,5 @@
 /* Inside an expanded section the page's translucent surface would vanish against the raised panel. */
 .mosaic__expanded,
 .one-thing__expanded {
-  --surface: rgb(255 255 255 / 5%);
+  --surface: var(--tint-5);
 }
